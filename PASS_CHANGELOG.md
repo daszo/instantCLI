@@ -107,3 +107,13 @@ Settings live in `~/.config/instant/pass.toml`.
 - Removed the test entry `example.com/you@example.com` from `~/.password-store` and deleted the test store `/tmp/pass-test`.
 - Both hotkeys (SUPER+CTRL+P, SUPER+ALT+P) now use the real store: `PASSWORD_STORE_DIR=/tmp/pass-test` was removed from `hyprland.lua`. The backup is at `~/.config/hypr/hyprland.lua.before-real-store`.
 - Private remote `daszo/password-store`: created and pushed by hand, because a local hook requires a human to push the store's default branch.
+
+## Automatic sync
+
+- New `resources/pass-sync/`:
+  - `pass-sync` (pull with rebase, then push; silent when offline; on a conflict it aborts and sends a notification; one run at a time via `flock`)
+  - `post-commit` (store git hook that runs `pass-sync` in the background after every change)
+  - `pass-sync.service` and `pass-sync.timer` (systemd user units: 30 s after login, then every 10 minutes)
+- **System setup:** linked `~/.local/bin/pass-sync` and `~/.password-store/.git/hooks/post-commit` to these files, copied the units to `~/.config/systemd/user/`, and enabled `pass-sync.timer`. Until the GitHub remote exists, every run exits without doing anything.
+- Tested against local bare repos: changes merge in both directions; a same-entry conflict aborts the rebase and notifies; offline and missing-remote cases exit quietly.
+- Documented in `README.md` (step 4b), including why an https remote with `gh` needs no login after a fresh session.

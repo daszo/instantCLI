@@ -1,0 +1,9 @@
+[Unit]
+Description=Sync the pass password store at login and every 10 minutes
+
+[Timer]
+OnStartupSec=30s
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Password store git hook: push in the background after every commit
+# (pass add/edit/rm/generate all commit), so changes leave this machine
+# right away without slowing the command down.
+command -v pass-sync >/dev/null 2>&1 || [ -x "$HOME/.local/bin/pass-sync" ] || exit 0
+nohup "$HOME/.local/bin/pass-sync" >/dev/null 2>&1 &

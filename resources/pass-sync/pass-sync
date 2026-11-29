@@ -1,0 +1,39 @@
+#!/bin/sh
+# Sync the password store with its git remote: pull (rebase) then push.
+#
+# Run by the store's post-commit hook (after every add/edit/delete) and by
+# pass-sync.timer (at login and every 10 minutes). Needs no GPG passphrase:
+# only already-encrypted files are moved. Offline failures are silent and
+# retried by the timer; a merge conflict is aborted and reported.
+set -u
+
+store="${PASSWORD_STORE_DIR:-$HOME/.password-store}"
+cd "$store" 2>/dev/null || exit 0
+git rev-parse --git-dir >/dev/null 2>&1 || exit 0
+git remote get-url origin >/dev/null 2>&1 || exit 0 # no remote configured yet
+
+notify() {
+	echo "pass-sync: $1" >&2
+	command -v notify-send >/dev/null 2>&1 && notify-send -a Pass "Password sync" "$1"
+}
+
+# One sync at a time (hook and timer can overlap).
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/pass-sync.lock"
+flock -w 60 9 || exit 0
+
+branch=$(git symbolic-ref --short HEAD 2>/dev/null) || exit 0
+
+if ! git pull --quiet --rebase origin "$branch" >/dev/null 2>&1; then
+	git_dir=$(git rev-parse --git-dir)
+	if [ -d "$git_dir/rebase-merge" ] || [ -d "$git_dir/rebase-apply" ]; then
+		git rebase --abort >/dev/null 2>&1
+		notify "Conflict while pulling. Run 'pass git pull --rebase' in a terminal and resolve it."
+		exit 1
+	fi
+	echo "pass-sync: pull failed (offline?), will retry" >&2
+	exit 0
+fi
+
+git push --quiet origin "$branch" >/dev/null 2>&1 ||
+	echo "pass-sync: push failed (offline?), will retry" >&2
+exit 0

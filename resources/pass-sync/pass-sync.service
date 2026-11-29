@@ -1,0 +1,6 @@
+[Unit]
+Description=Sync the pass password store with its git remote
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/pass-sync

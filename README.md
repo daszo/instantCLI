@@ -118,6 +118,22 @@ File contents are encrypted, but entry names (such as `github.com/you@mail.com`)
 
 To test without touching the real store, prefix commands with `PASSWORD_STORE_DIR=/tmp/pass-test` and run `pass init <fingerprint>` once in that shell.
 
+### 4b. Automatic sync (push on every change, pull at login and every 10 minutes)
+
+```sh
+R="$PWD/resources/pass-sync"
+ln -s "$R/pass-sync" ~/.local/bin/pass-sync
+ln -s "$R/post-commit" ~/.password-store/.git/hooks/post-commit
+cp "$R/pass-sync.service" "$R/pass-sync.timer" ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now pass-sync.timer
+```
+
+- Every `pass`/`ins pass` change commits, and the hook then pulls and pushes in the background.
+- The timer syncs 30 s after login and every 10 minutes after that, picking up changes from your phone and retrying pushes that failed while offline.
+- Syncing never asks for your GPG passphrase, because it only moves encrypted files. Use an **https** remote with `gh auth login`: its token is stored in `~/.config/gh/hosts.yml` and works right after login. An SSH remote with a passphrase-protected key would need that key unlocked first.
+- Offline failures are silent. If the same entry changed on two devices, the sync stops and sends a notification. Resolve it with `pass git pull --rebase`.
+- Logs: `journalctl --user -u pass-sync`.
+
 ### 5. Settings: `~/.config/instant/pass.toml`
 
 This file is created with commented defaults on first use:
