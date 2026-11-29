@@ -12,7 +12,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use super::entry_fields::{build_password_entry, clean_url, suggested_entry_name};
+use super::entry_fields::{CleanUrl, build_password_entry, clean_url, suggested_entry_name};
 use super::names::sanitize_entry_name;
 use super::operations::{entry_exists, insert_entry_without_hooks};
 use super::pass_cli::run_stdout;
@@ -108,8 +108,8 @@ struct Report {
     /// Plain name -> extra names holding a different password for the same
     /// website and login.
     conflicts: BTreeMap<String, Vec<String>>,
-    /// Reason -> number of skipped logins.
-    skipped: BTreeMap<String, usize>,
+    /// Reason -> labels (site or address) of skipped logins.
+    skipped: BTreeMap<String, Vec<String>>,
 }
 
 impl Report {
@@ -129,8 +129,12 @@ impl Report {
                 }
                 Action::AlreadyStored { .. } => report.already_stored += 1,
                 Action::Duplicate { .. } => report.exact_duplicates += 1,
-                Action::Skipped { reason, .. } => {
-                    *report.skipped.entry(reason.clone()).or_default() += 1;
+                Action::Skipped { label, reason } => {
+                    report
+                        .skipped
+                        .entry(reason.clone())
+                        .or_default()
+                        .push(label.clone());
                 }
             }
         }
@@ -155,10 +159,10 @@ impl Report {
             "SAME website + login, DIFFERENT password",
             self.conflicts.len()
         ));
-        let skipped: usize = self.skipped.values().sum();
-        out.push_str(&format!("{:<44}{skipped}\n", "Skipped"));
-        for (reason, count) in &self.skipped {
-            out.push_str(&format!("    {count} x {reason}\n"));
+        let skipped: usize = self.skipped.values().map(Vec::len).sum();
+        out.push_str(&format!("{:<44}{skipped}\n", "Skipped (not imported)"));
+        for (reason, labels) in &self.skipped {
+            out.push_str(&format!("    {reason}: {}\n", labels.join(", ")));
         }
 
         if self.conflicts.is_empty() {
@@ -212,13 +216,9 @@ fn prepare(logins: Vec<FirefoxLogin>) -> (Vec<Vec<Candidate>>, Vec<Action>) {
     let mut groups: BTreeMap<String, Vec<Candidate>> = BTreeMap::new();
 
     for login in logins {
-        let Some(url) = clean_url(&login.url) else {
-            skipped.push(Action::Skipped {
-                label: login.url.chars().take(60).collect(),
-                reason: "not a website URL".into(),
-            });
-            continue;
-        };
+        // Non-web logins (Firefox account, Android apps, `http://nas:5000`)
+        // are imported too, named after their address.
+        let url = clean_url(&login.url).unwrap_or_else(|| other_location(&login.url));
         if login.password.is_empty() {
             skipped.push(Action::Skipped {
                 label: url.host.clone(),
@@ -281,6 +281,41 @@ fn prepare(logins: Vec<FirefoxLogin>) -> (Vec<Vec<Candidate>>, Vec<Action>) {
         result.push(unique);
     }
     (result, skipped)
+}
+
+/// Name and address for a login whose URL is not a normal website, e.g.
+/// `chrome://FirefoxAccounts` -> `FirefoxAccounts`, `http://nas:5000/` ->
+/// `nas`, `android://HASH@com.example.app/` -> `com.example.app`. The
+/// original address is kept for the `url:` line.
+fn other_location(raw: &str) -> CleanUrl {
+    let raw = raw.trim();
+    let rest = raw.split_once("://").map_or(raw, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit('@').next().unwrap_or_default();
+    let host = authority.split(':').next().unwrap_or_default();
+
+    let name: String = host
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let name = name.trim_matches(|c| c == '-' || c == '.');
+    let name = name.strip_prefix("www.").unwrap_or(name);
+    let name = if name.is_empty() || name.contains("..") {
+        "imported-login".to_string()
+    } else {
+        name.to_string()
+    };
+
+    CleanUrl {
+        origin: raw.to_string(),
+        host: name,
+    }
 }
 
 /// Pick a free entry name for every candidate. `lookup` returns the password
@@ -518,17 +553,50 @@ mod tests {
     }
 
     #[test]
-    fn skips_non_websites_and_empty_passwords_without_leaking_passwords() {
+    fn imports_non_website_logins_named_after_their_address() {
         let csv = format!(
-            "{HEADER}{}{}",
-            row("chrome://FirefoxAccounts", "me", "secret1", 1),
-            row("https://c.org", "me", "", 1)
+            "{HEADER}{}{}{}",
+            row("chrome://FirefoxAccounts", "me@x.org", "s1", 1),
+            row("http://nas:5000/login", "admin", "s2", 1),
+            row("android://AbC123==@com.example.app/", "me", "s3", 1)
         );
         let actions = run(&csv, &HashMap::new());
-        assert!(created(&actions).is_empty());
-        let text = format!("{actions:?}");
-        assert!(text.contains("not a website URL") && text.contains("empty password"));
-        assert!(!text.contains("secret1"));
+        assert_eq!(
+            created(&actions),
+            [
+                (
+                    "com.example.app/me",
+                    "s3\nlogin: me\nurl: android://AbC123==@com.example.app/"
+                ),
+                (
+                    "FirefoxAccounts/me@x.org",
+                    "s1\nlogin: me@x.org\nurl: chrome://FirefoxAccounts"
+                ),
+                ("nas/admin", "s2\nlogin: admin\nurl: http://nas:5000/login"),
+            ]
+        );
+    }
+
+    #[test]
+    fn other_location_falls_back_to_a_safe_name() {
+        assert_eq!(other_location("").host, "imported-login");
+        assert_eq!(other_location("weird value ../x").host, "weird-value");
+    }
+
+    #[test]
+    fn skips_empty_passwords_without_leaking_passwords() {
+        let csv = format!(
+            "{HEADER}{}{}",
+            row("https://c.org", "me", "", 1),
+            row("https://d.org", "me", "secret1", 1)
+        );
+        let actions = run(&csv, &HashMap::new());
+        let report = Report::from_actions(&actions);
+        assert_eq!(
+            report.skipped.get("empty password"),
+            Some(&vec!["c.org".to_string()])
+        );
+        assert!(!report.render(true).contains("secret1"));
     }
 
     #[test]
@@ -553,10 +621,11 @@ mod tests {
             row("https://github.com", "me", "old", 1),
             row("https://a.org", "me", "same", 1),
             row("http://a.org", "me", "same", 2),
-            row("chrome://x", "me", "p", 1)
+            row("https://e.org", "me", "", 1)
         );
         let report = Report::from_actions(&run(&csv, &HashMap::new()));
         assert_eq!(report.created, 3);
+        assert!(report.render(true).contains("empty password: e.org"));
         assert_eq!(report.exact_duplicates, 1);
         assert_eq!(
             report.conflicts,
@@ -565,7 +634,6 @@ mod tests {
                 vec!["github.com/me~2".to_string()]
             )])
         );
-        assert_eq!(report.skipped.get("not a website URL"), Some(&1));
 
         let text = report.render(true);
         assert!(text.lines().any(|line| {
