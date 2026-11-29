@@ -1,4 +1,5 @@
 mod add;
+mod dmenu;
 mod entry_actions;
 mod instantmenu;
 mod move_entry;
@@ -13,6 +14,7 @@ use super::store::record_frecency;
 use super::types::PassEntry;
 
 pub(super) use add::run_add_menu;
+pub(super) use dmenu::run as interactive_pass_menu_dmenu;
 pub(super) use instantmenu::run as interactive_pass_menu_instantmenu;
 pub(super) use quick_access::run as interactive_pass_menu;
 pub(super) use server::run as interactive_pass_menu_server;

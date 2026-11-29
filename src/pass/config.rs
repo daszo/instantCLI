@@ -11,6 +11,9 @@ use crate::documented_config;
 /// Default number of seconds before a copied secret is cleared.
 pub(super) const DEFAULT_CLIPBOARD_CLEAR_SECONDS: u64 = 45;
 
+/// Launcher used by `ins pass --dmenu`; reads entries on stdin, prints the choice.
+pub(super) const DEFAULT_DMENU_COMMAND: &str = "wofi --dmenu -i -p Password";
+
 /// User settings for `ins pass`, stored in `~/.config/instant/pass.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,6 +21,7 @@ pub(super) struct PassConfig {
     pub default_login: String,
     pub copy_after_generate: bool,
     pub clipboard_clear_seconds: u64,
+    pub dmenu_command: String,
     pub generator: GeneratorConfig,
 }
 
@@ -27,6 +31,7 @@ impl Default for PassConfig {
             default_login: String::new(),
             copy_after_generate: true,
             clipboard_clear_seconds: DEFAULT_CLIPBOARD_CLEAR_SECONDS,
+            dmenu_command: DEFAULT_DMENU_COMMAND.to_string(),
             generator: GeneratorConfig::default(),
         }
     }
@@ -40,6 +45,8 @@ documented_config!(
     "Copy a newly generated password to the clipboard after saving it",
     clipboard_clear_seconds,
     "Clear a copied password or OTP code from the clipboard after this many seconds; 0 disables",
+    dmenu_command,
+    "Launcher for `ins pass --dmenu` (reads entries on stdin), e.g. wofi, rofi -dmenu, fuzzel --dmenu",
     generator,
     "Rules for generated passwords",
     example,

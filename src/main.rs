@@ -162,6 +162,10 @@ enum Commands {
         /// Open a compact picker using Instant Menu (no terminal required)
         #[arg(long, conflicts_with_all = ["gui", "list"])]
         instantmenu: bool,
+        /// Pick with an external launcher such as wofi (`dmenu_command` in
+        /// pass.toml) and copy the password or OTP code (no terminal required)
+        #[arg(long, conflicts_with_all = ["gui", "list", "instantmenu"])]
+        dmenu: bool,
         #[command(subcommand)]
         command: Option<PassCommands>,
     },
@@ -367,10 +371,17 @@ fn dispatch_command(cli: &Cli) -> Result<()> {
             list,
             gui,
             instantmenu,
+            dmenu,
             command,
         }) => {
-            let exit_code =
-                pass::handle_pass_command(*gui, *instantmenu, cli.debug, *list, command.clone())?;
+            let exit_code = pass::handle_pass_command(
+                *gui,
+                *instantmenu,
+                *dmenu,
+                cli.debug,
+                *list,
+                command.clone(),
+            )?;
             std::process::exit(exit_code);
         }
         Some(Commands::Assist {
@@ -646,6 +657,18 @@ mod cli_tests {
         ));
         assert!(Cli::try_parse_from(["ins", "pass", "--instantmenu", "--gui"]).is_err());
         assert!(Cli::try_parse_from(["ins", "pass", "--instantmenu", "--list"]).is_err());
+    }
+
+    #[test]
+    fn pass_dmenu_is_exclusive_with_other_pickers() {
+        let cli = Cli::try_parse_from(["ins", "pass", "--dmenu"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Pass { dmenu: true, .. })
+        ));
+        for other in ["--gui", "--list", "--instantmenu"] {
+            assert!(Cli::try_parse_from(["ins", "pass", "--dmenu", other]).is_err());
+        }
     }
 
     #[test]

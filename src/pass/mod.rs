@@ -105,8 +105,8 @@ pub enum PassCommands {
 }
 use dependencies::{ensure_core_dependencies, ensure_otp_dependency};
 use menu::{
-    interactive_pass_menu, interactive_pass_menu_instantmenu, interactive_pass_menu_server,
-    interactive_pass_tree_menu,
+    interactive_pass_menu, interactive_pass_menu_dmenu, interactive_pass_menu_instantmenu,
+    interactive_pass_menu_server, interactive_pass_tree_menu,
 };
 use operations::{
     NewPasswordInput, copy_otp_flow, delete_entry_flow, export_entry_flow, generate_password_entry,
@@ -179,6 +179,7 @@ fn auto_setup_applies(command: Option<&PassCommands>, list_only: bool, terminal:
 pub fn handle_pass_command(
     gui: bool,
     instantmenu: bool,
+    dmenu: bool,
     debug: bool,
     list_only: bool,
     command: Option<PassCommands>,
@@ -254,6 +255,7 @@ pub fn handle_pass_command(
             export_entry_flow(name, path)?;
             Ok(0)
         }
+        None if dmenu => interactive_pass_menu_dmenu(),
         None if instantmenu => {
             let result = interactive_pass_menu_instantmenu(debug);
             if let Err(error) = &result

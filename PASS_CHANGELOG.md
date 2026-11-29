@@ -87,3 +87,17 @@ Settings live in `~/.config/instant/pass.toml`.
 ## Docs: system setup guide
 
 - Added the "Password manager setup (`ins pass`, this fork)" section to `README.md`. It lists everything a system needs: packages, building `ins`, the GPG key, the store and private git remote, `pass.toml`, the fcitx5 setting, the Firefox add-on, Hyprland hotkeys and window rule, and the GrapheneOS app.
+
+## Feature 4: password selector in your app launcher (wofi)
+
+**What it does**
+- `ins pass --dmenu` lists all entries (most used first) in an external dmenu-style launcher, and copies the chosen entry's password, or the current code for OTP entries. No terminal is needed.
+  - Copying uses the same sensitive marking and 45-second restore as Feature 2.
+  - File entries show a notification pointing to `ins pass menu`. Errors also appear as notifications.
+- New `pass.toml` setting: `dmenu_command = "wofi --dmenu -i -p Password"`. Any launcher that reads lines on stdin and prints the choice works, e.g. `rofi -dmenu -i`, `fuzzel --dmenu`, `tofi`, `bemenu`.
+  - It runs via `sh -c`. Entry names travel only over stdin and stdout, never through the command line.
+- **System config:** SUPER+ALT+P in `hyprland.lua` now runs `ins pass --dmenu` instead of the kitty/fzf window, still against the test store for now. The backup is at `~/.config/hypr/hyprland.lua.before-pass-dmenu`.
+
+**Files**
+- New: `src/pass/menu/dmenu.rs` (picker, launcher runner plus tests).
+- Changed: `src/main.rs` (`--dmenu` flag, exclusive with `--gui`, `--list` and `--instantmenu`, plus a test), `src/pass/mod.rs`, `src/pass/menu/mod.rs`, `src/pass/config.rs` (`dmenu_command`).

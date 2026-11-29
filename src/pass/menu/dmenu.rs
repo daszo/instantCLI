@@ -1,0 +1,127 @@
+//! `ins pass --dmenu`: pick an entry with an external dmenu-style launcher
+//! (wofi, rofi, fuzzel, tofi, bemenu, ...) configured as `dmenu_command`.
+//!
+//! The launcher only shows a list, so this picker copies the password or OTP
+//! code of the chosen entry; file entries and editing stay in `ins pass menu`.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+
+use super::super::config::PassConfig;
+use super::super::dependencies::{ensure_core_dependencies, maybe_notify};
+use super::super::operations::{resolve_entry_by_name, run_primary_action};
+use super::super::sort::{PassSort, sort_entries};
+use super::super::store::{ensure_password_store_dir, load_entries, record_frecency};
+use super::super::types::PassEntry;
+
+pub(crate) fn run() -> Result<i32> {
+    // No terminal is attached, so report every failure as a notification.
+    match pick_and_copy() {
+        Ok(code) => Ok(code),
+        Err(error) => {
+            maybe_notify("Pass", &format!("{error:#}"));
+            Err(error)
+        }
+    }
+}
+
+fn pick_and_copy() -> Result<i32> {
+    ensure_core_dependencies()?;
+    let command = PassConfig::load().dmenu_command;
+    if command.trim().is_empty() {
+        bail!("dmenu_command in ~/.config/instant/pass.toml is empty");
+    }
+
+    let store_dir = ensure_password_store_dir()?;
+    let mut entries = load_entries(&store_dir)?;
+    sort_entries(&mut entries, PassSort::quick_access_default())?;
+    if entries.is_empty() {
+        bail!("The password store has no entries yet");
+    }
+
+    let Some(choice) = run_launcher(&command, &menu_input(&entries))? else {
+        return Ok(1);
+    };
+    let entry = resolve_entry_by_name(&entries, &choice, false)?;
+
+    if entry.should_offer_export() {
+        bail!(
+            "'{}' is a file entry; export it from `ins pass menu`",
+            entry.display_name
+        );
+    }
+    run_primary_action(&entry)?;
+    record_frecency(&entry.display_name)?;
+    Ok(0)
+}
+
+/// One entry name per line, most used first.
+fn menu_input(entries: &[PassEntry]) -> String {
+    let mut input = String::new();
+    for entry in entries {
+        input.push_str(&entry.display_name);
+        input.push('\n');
+    }
+    input
+}
+
+/// Run the launcher through `sh -c`, feeding entry names on stdin. Returns the
+/// chosen line, or `None` when the launcher was dismissed.
+///
+/// `dmenu_command` comes from the user's own config file, so running it with
+/// a shell (to allow quoting and flags) adds no new trust boundary. Entry
+/// names only travel over stdin/stdout, never through the shell command line.
+fn run_launcher(command: &str, input: &str) -> Result<Option<String>> {
+    let mut child = Command::new("sh")
+        .args(["-c", command])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .with_context(|| format!("Failed to start `{command}`"))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        // The launcher may exit before reading everything; that is a cancel,
+        // not an error worth reporting.
+        let _ = stdin.write_all(input.as_bytes());
+    }
+
+    let output = child
+        .wait_with_output()
+        .with_context(|| format!("Failed to wait for `{command}`"))?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+
+    let choice = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Ok(Some(choice).filter(|choice| !choice.is_empty()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pass::types::EntryKind;
+
+    #[test]
+    fn menu_input_lists_one_entry_per_line() {
+        let entries = [
+            PassEntry::test_entry("github.com/me@x.org", EntryKind::Password),
+            PassEntry::test_entry("bank.otp", EntryKind::Otp),
+        ];
+        assert_eq!(menu_input(&entries), "github.com/me@x.org\nbank.otp\n");
+    }
+
+    #[test]
+    fn launcher_returns_the_selected_line() {
+        let choice = run_launcher("head -n 2 | tail -n 1", "a\nb\nc\n").unwrap();
+        assert_eq!(choice.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn launcher_exit_failure_or_empty_output_is_a_cancel() {
+        assert_eq!(run_launcher("cat >/dev/null; exit 1", "a\n").unwrap(), None);
+        assert_eq!(run_launcher("cat >/dev/null", "a\n").unwrap(), None);
+    }
+}

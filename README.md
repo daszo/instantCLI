@@ -68,7 +68,7 @@ This fork extends `ins pass` with three things: website and login fields, a conf
 ### 1. Packages
 
 ```sh
-sudo pacman -S --needed pass gnupg pinentry wl-clipboard fzf git libnotify kitty
+sudo pacman -S --needed pass gnupg pinentry wl-clipboard fzf git libnotify kitty wofi
 # optional: OTP codes
 sudo pacman -S --needed pass-otp
 ```
@@ -126,6 +126,7 @@ This file is created with commented defaults on first use:
 default_login = "you@example.com"   # pre-fills the login prompt
 copy_after_generate = true          # copy a new generated password
 clipboard_clear_seconds = 45        # restore the previous clipboard after N s; 0 = off
+dmenu_command = "wofi --dmenu -i -p Password"   # launcher for `ins pass --dmenu`
 
 [generator]
 length = 24
@@ -158,8 +159,8 @@ hyprctl activewindow -j | grep title   # should contain www.example.com/...
 ```lua
 -- Add a password for the website in the focused browser window
 hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("~/.local/bin/ins pass add --from-window --gui"), { description = "Add password for current website" })
--- Search passwords and copy one (Enter copies, window closes)
-hl.bind(mainMod .. " + ALT + P", hl.dsp.exec_cmd("kitty --class ins-pass -e ~/.local/bin/ins pass"), { description = "Password selector (copy password)" })
+-- Search passwords in wofi (dmenu_command in pass.toml) and copy one
+hl.bind(mainMod .. " + ALT + P", hl.dsp.exec_cmd("~/.local/bin/ins pass --dmenu"), { description = "Password selector (wofi, copy password)" })
 
 -- ins pass windows float centered
 hl.window_rule({
@@ -184,7 +185,7 @@ Reload with `hyprctl reload`. While testing against a scratch store, put `PASSWO
 
 | Action | How |
 |---|---|
-| Copy a password | SUPER+ALT+P, type to search, Enter |
+| Copy a password | SUPER+ALT+P (wofi), type to search, Enter |
 | Add a password for the current site | SUPER+CTRL+P in Firefox |
 | Browse, edit, copy login, regenerate | `ins pass menu` |
 | Sync | `pass git pull` / `pass git push` |
