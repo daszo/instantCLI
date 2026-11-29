@@ -239,6 +239,7 @@ pub(super) struct AddMenuItem {
 #[derive(Debug, Clone)]
 pub(super) enum EditAction {
     CopyPassword,
+    CopyLogin,
     CopyOtp,
     Export,
     Rename,

@@ -7,11 +7,13 @@ use crate::ui::preview::PreviewBuilder;
 
 use super::super::dependencies::ensure_otp_dependency;
 use super::super::operations::{
-    copy_otp_entry, copy_password_entry, delete_entry, edit_password_entry, export_entry,
-    generate_password_entry, rename_entry_interactive, upsert_otp_entry_interactive,
+    copy_login_entry, copy_otp_entry, copy_password_entry, delete_entry, edit_password_entry,
+    export_entry, generate_password_entry, rename_entry_interactive, upsert_otp_entry_interactive,
 };
 use super::super::store::{ensure_password_store_dir, load_entries, record_frecency};
-use super::super::types::{DEFAULT_PASSWORD_LENGTH, EditAction, EditActionItem, PassEntry};
+use super::super::types::{
+    DEFAULT_PASSWORD_LENGTH, EditAction, EditActionItem, EntryKind, PassEntry,
+};
 use super::move_entry;
 
 pub(super) fn run(entry: &PassEntry) -> Result<Option<String>> {
@@ -49,6 +51,13 @@ pub(super) fn run(entry: &PassEntry) -> Result<Option<String>> {
                     EditAction::CopyPassword => {
                         copy_password_entry(&current_entry)?;
                         record_frecency(&current_entry.display_name)?;
+                    }
+                    EditAction::CopyLogin => {
+                        if let Err(error) = copy_login_entry(&current_entry) {
+                            FzfWrapper::message(&format!("{error:#}"))?;
+                        } else {
+                            record_frecency(&current_entry.display_name)?;
+                        }
                     }
                     EditAction::CopyOtp => {
                         copy_otp_entry(&current_entry)?;
@@ -108,6 +117,21 @@ fn build_items(entry: &PassEntry) -> Vec<EditActionItem> {
                 .build(),
             action: EditAction::CopyPassword,
         });
+
+        if entry.kind == EntryKind::Password {
+            items.push(EditActionItem {
+                key: "copy-login",
+                display: format!(
+                    "{} Copy Login",
+                    format_icon_colored(NerdFont::User, colors::BLUE)
+                ),
+                preview: PreviewBuilder::new()
+                    .header(NerdFont::User, "Copy Login")
+                    .text("Copy the `login:` (or `username:`) field to the clipboard.")
+                    .build(),
+                action: EditAction::CopyLogin,
+            });
+        }
     }
 
     if entry.has_otp() {

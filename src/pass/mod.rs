@@ -3,8 +3,10 @@ use clap::Subcommand;
 
 pub mod browser;
 mod clipboard;
+mod config;
 mod content;
 mod dependencies;
+mod entry_fields;
 pub mod menu;
 mod names;
 pub mod operations;
@@ -39,6 +41,12 @@ pub enum PassCommands {
         /// Store an OTP URI instead of a password
         #[arg(long)]
         otp: bool,
+        /// Website URL to store with the password (pre-fills the prompt)
+        #[arg(long, conflicts_with = "otp")]
+        url: Option<String>,
+        /// Login or email to store with the password (pre-fills the prompt)
+        #[arg(long, conflicts_with = "otp")]
+        login: Option<String>,
     },
     /// Generate a random password and store it in pass
     Generate {
@@ -84,8 +92,8 @@ use menu::{
     interactive_pass_tree_menu,
 };
 use operations::{
-    copy_otp_flow, delete_entry_flow, export_entry_flow, generate_password_entry, insert_otp_entry,
-    insert_password_entry,
+    NewPasswordInput, copy_otp_flow, delete_entry_flow, export_entry_flow, generate_password_entry,
+    insert_otp_entry, insert_password_entry,
 };
 use store::{ensure_password_store_dir, load_entries, password_store_dir};
 
@@ -133,13 +141,18 @@ pub fn handle_pass_command(
             }
             interactive_pass_tree_menu()
         }
-        Some(PassCommands::Add { name, otp }) => {
+        Some(PassCommands::Add {
+            name,
+            otp,
+            url,
+            login,
+        }) => {
             ensure_core_dependencies()?;
             if otp {
                 ensure_otp_dependency()?;
                 insert_otp_entry(name)?;
             } else {
-                insert_password_entry(name)?;
+                insert_password_entry(NewPasswordInput { name, url, login })?;
             }
             Ok(0)
         }

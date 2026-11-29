@@ -10,10 +10,14 @@ use crate::menu_utils::{
 };
 
 use super::clipboard::copy_secret_to_clipboard;
+use super::config::PassConfig;
 use super::content::{
     find_otp_uri_line, first_secret_line, should_export_output, write_export_file,
 };
 use super::dependencies::{ensure_clipboard_dependencies, ensure_otp_dependency, maybe_notify};
+use super::entry_fields::{
+    CleanUrl, build_password_entry, clean_url, find_login, suggested_entry_name,
+};
 use super::names::{
     normalize_file_entry_name, normalize_otp_name, sanitize_entry_name, suggested_file_entry_name,
     suggested_otp_entry_name,
@@ -27,18 +31,94 @@ use super::prompts::{
 use super::store::{ensure_password_store_dir, load_entries, record_frecency};
 use super::types::{EntryKind, PassEntry};
 
-pub(super) fn insert_password_entry(name: Option<String>) -> Result<()> {
-    insert_password_entry_with_prefix(name, None)
+/// Optional values that pre-fill the add-password prompts.
+#[derive(Debug, Clone, Default)]
+pub(super) struct NewPasswordInput {
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub login: Option<String>,
+}
+
+pub(super) fn insert_password_entry(input: NewPasswordInput) -> Result<()> {
+    insert_password_entry_with_prefix(input, None)
 }
 
 pub(super) fn insert_password_entry_with_prefix(
-    name: Option<String>,
+    input: NewPasswordInput,
     prefix: Option<&str>,
 ) -> Result<()> {
-    let entry_name = resolve_entry_name(name, prefix, "New pass entry")?;
+    let url = prompt_url(input.url.as_deref())?;
+    let default_login = input.login.or_else(|| PassConfig::load().default_login());
+    let login = prompt_optional_field(
+        "Login",
+        "Username or email for this account (leave empty to skip)",
+        "you@example.com",
+        default_login.as_deref(),
+    )?;
+
+    let suggestion = url
+        .as_ref()
+        .map(|url| suggested_entry_name(&url.host, login.as_deref()));
+    let entry_name = resolve_entry_name_with_suggestion(
+        input.name,
+        prefix,
+        "New pass entry",
+        suggestion.as_deref(),
+    )?;
+
     let password = prompt_password_with_confirmation("New password")?;
-    insert_password(&entry_name, &password)?;
+    let body = build_password_entry(
+        &password,
+        login.as_deref(),
+        url.as_ref().map(|url| url.origin.as_str()),
+    );
+    insert_password(&entry_name, &body)?;
     maybe_notify("Pass", &format!("Stored password for {entry_name}"));
+    Ok(())
+}
+
+/// Ask for the website, re-prompting until it is empty or a valid web URL.
+fn prompt_url(initial: Option<&str>) -> Result<Option<CleanUrl>> {
+    let mut initial = initial.map(str::to_string);
+    loop {
+        let Some(value) = prompt_optional_field(
+            "Website",
+            "URL of the site (leave empty to skip)",
+            "https://example.com",
+            initial.as_deref(),
+        )?
+        else {
+            return Ok(None);
+        };
+        if let Some(url) = clean_url(&value) {
+            return Ok(Some(url));
+        }
+        FzfWrapper::message(&format!("'{value}' is not a valid website URL."))?;
+        initial = Some(value);
+    }
+}
+
+/// Prompt for a value that may be left empty. Cancelling aborts the flow;
+/// an empty answer returns `None`.
+fn prompt_optional_field(
+    prompt: &str,
+    header: &str,
+    ghost: &str,
+    initial: Option<&str>,
+) -> Result<Option<String>> {
+    let value = prompt_text_value(prompt, Some(header), true, Some(ghost), initial)?
+        .ok_or_else(|| anyhow!("Entry creation cancelled"))?;
+    Ok(Some(value).filter(|value| !value.is_empty()))
+}
+
+pub(super) fn copy_login_entry(entry: &PassEntry) -> Result<()> {
+    let output = run_stdout(["show", entry.primary_key()])?;
+    let login = find_login(&output)
+        .ok_or_else(|| anyhow!("Entry '{}' has no login field", entry.display_name))?;
+
+    ensure_clipboard_dependencies()?;
+    copy_secret_to_clipboard(login.as_bytes())?;
+    maybe_notify("Pass", &format!("Copied login for {}", entry.display_name));
     Ok(())
 }
 

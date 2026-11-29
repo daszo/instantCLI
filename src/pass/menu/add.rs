@@ -33,7 +33,7 @@ pub(crate) fn run_add_menu(current_prefix: Option<&str>) -> Result<()> {
     {
         match item.action {
             AddMenuAction::AddPassword => {
-                insert_password_entry_with_prefix(None, current_prefix)?;
+                insert_password_entry_with_prefix(Default::default(), current_prefix)?;
             }
             AddMenuAction::GeneratePassword => {
                 generate_password_entry_with_prefix(None, current_prefix, DEFAULT_PASSWORD_LENGTH)?;
@@ -77,7 +77,8 @@ fn build_items(clipboard_otp_available: bool) -> Vec<AddMenuItem> {
                 .header(NerdFont::Plus, "Enter Password")
                 .text("Create a password entry in the pass store.")
                 .blank()
-                .bullet("Prompts for a name")
+                .bullet("Prompts for website URL and login (both optional)")
+                .bullet("Suggests a name like `github.com/you@mail.com`")
                 .bullet("Prompts for password + confirmation")
                 .build(),
             action: AddMenuAction::AddPassword,
