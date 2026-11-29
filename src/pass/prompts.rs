@@ -6,8 +6,11 @@ use super::names::{
     apply_prefix_to_entry_name, entry_name_prefill, sanitize_entry_name, suggested_export_filename,
 };
 use super::store::ensure_password_store_dir;
-use crate::menu::protocol::InputOptions;
-use crate::menu_utils::{ConfirmResult, DialogOutcome, FzfWrapper};
+use crate::menu::protocol::{FzfPreview, InputOptions};
+use crate::menu_utils::{ConfirmResult, DialogOutcome, FzfSelectable, FzfWrapper};
+use crate::ui::catppuccin::{colors, format_icon_colored};
+use crate::ui::nerd_font::NerdFont;
+use crate::ui::preview::PreviewBuilder;
 
 pub(super) fn prompt_password_with_confirmation(prompt: &str) -> Result<String> {
     let password = match FzfWrapper::builder()
@@ -167,5 +170,78 @@ pub(super) fn maybe_confirm_overwrite(key: &str) -> Result<()> {
         Ok(())
     } else {
         bail!("Overwrite cancelled for '{key}'")
+    }
+}
+
+/// How the password for a new entry is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PasswordSource {
+    Generate,
+    Type,
+}
+
+#[derive(Debug, Clone)]
+struct PasswordSourceItem {
+    source: PasswordSource,
+    display: String,
+    preview: FzfPreview,
+}
+
+impl FzfSelectable for PasswordSourceItem {
+    fn fzf_display_text(&self) -> String {
+        self.display.clone()
+    }
+
+    fn fzf_key(&self) -> String {
+        match self.source {
+            PasswordSource::Generate => "generate".to_string(),
+            PasswordSource::Type => "type".to_string(),
+        }
+    }
+
+    fn fzf_preview(&self) -> FzfPreview {
+        self.preview.clone()
+    }
+}
+
+/// Ask whether to generate the password or type it. Generate is listed first
+/// so it is the default; `rules` describes the generator settings.
+pub(super) fn prompt_password_source(rules: &str) -> Result<PasswordSource> {
+    let items = vec![
+        PasswordSourceItem {
+            source: PasswordSource::Generate,
+            display: format!(
+                "{} Generate password",
+                format_icon_colored(NerdFont::Refresh, colors::TEAL)
+            ),
+            preview: PreviewBuilder::new()
+                .header(NerdFont::Refresh, "Generate Password")
+                .text("Create a random password from your generator settings.")
+                .blank()
+                .field("Rules", rules)
+                .bullet("Change the rules under [generator] in ~/.config/instant/pass.toml")
+                .build(),
+        },
+        PasswordSourceItem {
+            source: PasswordSource::Type,
+            display: format!(
+                "{} Type it myself",
+                format_icon_colored(NerdFont::Key, colors::PEACH)
+            ),
+            preview: PreviewBuilder::new()
+                .header(NerdFont::Key, "Type Password")
+                .text("Enter an existing password, with confirmation.")
+                .build(),
+        },
+    ];
+
+    match FzfWrapper::builder()
+        .header("How should the password be set?")
+        .prompt("Password")
+        .items(items)
+        .select_one()?
+    {
+        DialogOutcome::Submitted(item) => Ok(item.source),
+        DialogOutcome::Cancelled => bail!("Entry creation cancelled"),
     }
 }

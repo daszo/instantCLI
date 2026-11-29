@@ -7,6 +7,7 @@ mod config;
 mod content;
 mod dependencies;
 mod entry_fields;
+mod generator;
 pub mod menu;
 mod names;
 pub mod operations;
@@ -55,9 +56,9 @@ pub enum PassCommands {
             crate::completions::pass_entry_completion
         ))]
         name: Option<String>,
-        /// Generated password length
-        #[arg(long, default_value_t = types::DEFAULT_PASSWORD_LENGTH)]
-        length: usize,
+        /// Generated password length (defaults to `length` in pass.toml)
+        #[arg(long)]
+        length: Option<usize>,
     },
     /// Delete a pass entry
     Delete {
@@ -84,6 +85,14 @@ pub enum PassCommands {
         name: Option<String>,
         /// Output path (optional, prompts if omitted)
         path: Option<String>,
+    },
+    /// Internal: clear the clipboard after a delay if it still holds the
+    /// secret whose SHA-256 is given on stdin
+    #[command(hide = true)]
+    ClearClipboard {
+        /// Seconds to wait before clearing
+        #[arg(long)]
+        after: u64,
     },
 }
 use dependencies::{ensure_core_dependencies, ensure_otp_dependency};
@@ -169,6 +178,10 @@ pub fn handle_pass_command(
         Some(PassCommands::Otp { name }) => {
             ensure_core_dependencies()?;
             copy_otp_flow(name)?;
+            Ok(0)
+        }
+        Some(PassCommands::ClearClipboard { after }) => {
+            clipboard::run_clear_clipboard_helper(after)?;
             Ok(0)
         }
         Some(PassCommands::Export { name, path }) => {

@@ -9,24 +9,26 @@ use crate::menu_utils::{
     ConfirmResult, DialogOutcome, FilePickerBuilder, FilePickerScope, FzfWrapper,
 };
 
-use super::clipboard::copy_secret_to_clipboard;
+use super::clipboard::{copy_secret_to_clipboard, copy_text_to_clipboard};
 use super::config::PassConfig;
 use super::content::{
     find_otp_uri_line, first_secret_line, should_export_output, write_export_file,
 };
 use super::dependencies::{ensure_clipboard_dependencies, ensure_otp_dependency, maybe_notify};
 use super::entry_fields::{
-    CleanUrl, build_password_entry, clean_url, find_login, suggested_entry_name,
+    CleanUrl, build_password_entry, clean_url, find_login, replace_password_line,
+    suggested_entry_name,
 };
+use super::generator::generate as generate_password;
 use super::names::{
     normalize_file_entry_name, normalize_otp_name, sanitize_entry_name, suggested_file_entry_name,
     suggested_otp_entry_name,
 };
 use super::pass_cli::{run_status, run_status_with_input, run_stdout};
 use super::prompts::{
-    confirm_export_instead, maybe_confirm_overwrite, prompt_export_destination, prompt_otp_uri,
-    prompt_password_with_confirmation, prompt_text_value, resolve_entry_name,
-    resolve_entry_name_with_suggestion,
+    PasswordSource, confirm_export_instead, maybe_confirm_overwrite, prompt_export_destination,
+    prompt_otp_uri, prompt_password_source, prompt_password_with_confirmation, prompt_text_value,
+    resolve_entry_name, resolve_entry_name_with_suggestion,
 };
 use super::store::{ensure_password_store_dir, load_entries, record_frecency};
 use super::types::{EntryKind, PassEntry};
@@ -66,15 +68,38 @@ pub(super) fn insert_password_entry_with_prefix(
         suggestion.as_deref(),
     )?;
 
-    let password = prompt_password_with_confirmation("New password")?;
+    let config = PassConfig::load();
+    let generated = matches!(
+        prompt_password_source(&config.generator.describe())?,
+        PasswordSource::Generate
+    );
+    let password = if generated {
+        generate_password(&config.generator)?
+    } else {
+        prompt_password_with_confirmation("New password")?
+    };
     let body = build_password_entry(
         &password,
         login.as_deref(),
         url.as_ref().map(|url| url.origin.as_str()),
     );
     insert_password(&entry_name, &body)?;
-    maybe_notify("Pass", &format!("Stored password for {entry_name}"));
+
+    if generated && config.copy_after_generate {
+        copy_generated_password(&password)?;
+        maybe_notify(
+            "Pass",
+            &format!("Stored {entry_name}; generated password copied to clipboard"),
+        );
+    } else {
+        maybe_notify("Pass", &format!("Stored password for {entry_name}"));
+    }
     Ok(())
+}
+
+fn copy_generated_password(password: &str) -> Result<()> {
+    ensure_clipboard_dependencies()?;
+    copy_secret_to_clipboard(password.as_bytes())
 }
 
 /// Ask for the website, re-prompting until it is empty or a valid web URL.
@@ -117,35 +142,80 @@ pub(super) fn copy_login_entry(entry: &PassEntry) -> Result<()> {
         .ok_or_else(|| anyhow!("Entry '{}' has no login field", entry.display_name))?;
 
     ensure_clipboard_dependencies()?;
-    copy_secret_to_clipboard(login.as_bytes())?;
+    copy_text_to_clipboard(login.as_bytes())?;
     maybe_notify("Pass", &format!("Copied login for {}", entry.display_name));
     Ok(())
 }
 
-pub(super) fn generate_password_entry(name: Option<String>, length: usize) -> Result<()> {
+pub(super) fn generate_password_entry(name: Option<String>, length: Option<usize>) -> Result<()> {
     generate_password_entry_with_prefix(name, None, length)
 }
 
+/// Generate a password into an entry using the `[generator]` settings.
+/// `length` overrides the configured length. For an existing entry only the
+/// password line is replaced, so login, url and notes are kept.
 pub(super) fn generate_password_entry_with_prefix(
     name: Option<String>,
     prefix: Option<&str>,
-    length: usize,
+    length: Option<usize>,
 ) -> Result<()> {
-    if length == 0 {
+    if length == Some(0) {
         bail!("Password length must be greater than zero");
     }
 
+    let config = PassConfig::load();
+    let mut rules = config.generator.clone();
+    if let Some(length) = length {
+        rules.length = length;
+    }
+
     let entry_name = resolve_entry_name(name, prefix, "Generated pass entry")?;
-    maybe_confirm_overwrite(&entry_name)?;
+    let exists = entry_exists(&entry_name)?;
+    if exists {
+        confirm_replace_password(&entry_name)?;
+    }
 
-    let len = length.to_string();
-    run_status(["generate", "-f", &entry_name, &len])?;
+    let password = generate_password(&rules)?;
+    let body = if exists {
+        let current = String::from_utf8(run_stdout(["show", &entry_name])?)
+            .context("Existing entry is not valid UTF-8; refusing to modify it")?;
+        replace_password_line(&current, &password)
+    } else {
+        password.clone()
+    };
+    write_entry_bytes(&entry_name, body.as_bytes(), true)?;
 
+    if config.copy_after_generate {
+        copy_generated_password(&password)?;
+    }
     maybe_notify(
         "Pass",
-        &format!("Generated {length}-character password for {entry_name}"),
+        &format!(
+            "Generated {}-character password for {entry_name}",
+            rules.length
+        ),
     );
     Ok(())
+}
+
+fn entry_exists(key: &str) -> Result<bool> {
+    Ok(ensure_password_store_dir()?
+        .join(format!("{key}.gpg"))
+        .exists())
+}
+
+fn confirm_replace_password(key: &str) -> Result<()> {
+    let confirm = FzfWrapper::builder()
+        .confirm(format!(
+            "Replace the password of '{key}'?\n\nLogin, URL and other lines are kept."
+        ))
+        .default_no()
+        .confirm_dialog()?;
+    if matches!(confirm, ConfirmResult::Yes) {
+        Ok(())
+    } else {
+        bail!("Password generation cancelled for '{key}'")
+    }
 }
 
 pub(super) fn insert_otp_entry(name: Option<String>) -> Result<()> {
@@ -614,7 +684,11 @@ pub(super) fn insert_file(key: &str, data: &[u8]) -> Result<()> {
 
 fn insert_entry_bytes(key: &str, data: &[u8], append_newline: bool) -> Result<()> {
     maybe_confirm_overwrite(key)?;
+    write_entry_bytes(key, data, append_newline)
+}
 
+/// Write an entry with `pass insert -m -f`, without asking about overwrites.
+fn write_entry_bytes(key: &str, data: &[u8], append_newline: bool) -> Result<()> {
     let mut child = Command::new("pass")
         .args(["insert", "-m", "-f", key])
         .stdin(Stdio::piped())

@@ -85,6 +85,17 @@ pub(super) fn build_password_entry(
     body
 }
 
+/// Swap the password (line 1) of an existing entry, keeping every other line
+/// (login, url, notes, OTP URIs).
+pub(super) fn replace_password_line(existing: &str, password: &str) -> String {
+    match existing.split_once('\n') {
+        Some((_, rest)) if !rest.trim().is_empty() => {
+            format!("{password}\n{}", rest.trim_end_matches('\n'))
+        }
+        _ => password.to_string(),
+    }
+}
+
 /// Find the login in a decrypted entry. Accepts the field names other pass
 /// clients use (`login`, `username`, `user`, `email`), case-insensitively.
 pub(super) fn find_login(output: &[u8]) -> Option<String> {
@@ -162,6 +173,16 @@ mod tests {
             "s3cret\nlogin: you@mail.com\nurl: https://github.com"
         );
         assert_eq!(build_password_entry("s3cret", Some(""), None), "s3cret");
+    }
+
+    #[test]
+    fn replace_password_line_keeps_the_other_fields() {
+        assert_eq!(
+            replace_password_line("old\nlogin: me\nurl: https://x.org\n", "new"),
+            "new\nlogin: me\nurl: https://x.org"
+        );
+        assert_eq!(replace_password_line("old\n", "new"), "new");
+        assert_eq!(replace_password_line("", "new"), "new");
     }
 
     #[test]

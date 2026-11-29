@@ -527,7 +527,7 @@ fn automatic_setup_runs_for_pickers_and_interactive_writes() {
     assert!(!auto_setup_applies(Some(&PassCommands::Setup), false, true));
     let generate = PassCommands::Generate {
         name: Some("example".into()),
-        length: 20,
+        length: None,
     };
     assert!(auto_setup_applies(Some(&generate), false, true));
     assert!(!auto_setup_applies(Some(&generate), false, false));
@@ -540,6 +540,7 @@ fn automatic_setup_runs_for_pickers_and_interactive_writes() {
             name,
             path: Some("output".into()),
         },
+        PassCommands::ClearClipboard { after: 45 },
     ] {
         assert!(!auto_setup_applies(Some(&command), false, true));
         assert!(!auto_setup_applies(Some(&command), false, false));

@@ -11,9 +11,7 @@ use super::super::operations::{
     export_entry, generate_password_entry, rename_entry_interactive, upsert_otp_entry_interactive,
 };
 use super::super::store::{ensure_password_store_dir, load_entries, record_frecency};
-use super::super::types::{
-    DEFAULT_PASSWORD_LENGTH, EditAction, EditActionItem, EntryKind, PassEntry,
-};
+use super::super::types::{EditAction, EditActionItem, EntryKind, PassEntry};
 use super::move_entry;
 
 pub(super) fn run(entry: &PassEntry) -> Result<Option<String>> {
@@ -82,7 +80,7 @@ pub(super) fn run(entry: &PassEntry) -> Result<Option<String>> {
                     EditAction::GeneratePassword => {
                         generate_password_entry(
                             Some(current_entry.primary_key().to_string()),
-                            DEFAULT_PASSWORD_LENGTH,
+                            None,
                         )?;
                     }
                     EditAction::EditOtp => {
@@ -210,7 +208,7 @@ fn build_items(entry: &PassEntry) -> Vec<EditActionItem> {
             ),
             preview: PreviewBuilder::new()
                 .header(NerdFont::Refresh, "Generate Password")
-                .text("Generate a fresh password into this entry.")
+                .text("Replace this entry's password with a generated one. Login, URL and notes are kept.")
                 .build(),
             action: EditAction::GeneratePassword,
         });

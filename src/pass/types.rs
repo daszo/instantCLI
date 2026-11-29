@@ -4,9 +4,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
 
-/// Default length for generated passwords.
-pub(super) const DEFAULT_PASSWORD_LENGTH: usize = 20;
-
 /// Entries larger than this threshold (in bytes) will be offered for file export instead of clipboard.
 pub(super) const EXPORT_THRESHOLD_BYTES: usize = 100 * 1024;
 

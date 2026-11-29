@@ -12,7 +12,7 @@ use super::super::operations::{
     insert_otp_entry_from_clipboard_with_prefix, insert_otp_entry_with_prefix,
     insert_password_entry_with_prefix,
 };
-use super::super::types::{AddMenuAction, AddMenuItem, DEFAULT_PASSWORD_LENGTH};
+use super::super::types::{AddMenuAction, AddMenuItem};
 
 pub(crate) fn run_add_menu(current_prefix: Option<&str>) -> Result<()> {
     let clipboard_otp = clipboard_otp_uri();
@@ -36,7 +36,7 @@ pub(crate) fn run_add_menu(current_prefix: Option<&str>) -> Result<()> {
                 insert_password_entry_with_prefix(Default::default(), current_prefix)?;
             }
             AddMenuAction::GeneratePassword => {
-                generate_password_entry_with_prefix(None, current_prefix, DEFAULT_PASSWORD_LENGTH)?;
+                generate_password_entry_with_prefix(None, current_prefix, None)?;
             }
             AddMenuAction::AddOtp => {
                 ensure_otp_dependency()?;
@@ -79,7 +79,7 @@ fn build_items(clipboard_otp_available: bool) -> Vec<AddMenuItem> {
                 .blank()
                 .bullet("Prompts for website URL and login (both optional)")
                 .bullet("Suggests a name like `github.com/you@mail.com`")
-                .bullet("Prompts for password + confirmation")
+                .bullet("Then generate a password or type your own")
                 .build(),
             action: AddMenuAction::AddPassword,
         },
@@ -91,10 +91,10 @@ fn build_items(clipboard_otp_available: bool) -> Vec<AddMenuItem> {
             ),
             preview: PreviewBuilder::new()
                 .header(NerdFont::Refresh, "Generate Password")
-                .text("Generate a 20-character password into a pass entry.")
+                .text("Generate a password into a pass entry, without URL or login prompts.")
                 .blank()
                 .bullet("Prompts for a name")
-                .bullet("Uses `pass generate -f`")
+                .bullet("Uses the [generator] rules from ~/.config/instant/pass.toml")
                 .build(),
             action: AddMenuAction::GeneratePassword,
         },

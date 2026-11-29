@@ -451,6 +451,52 @@ pub fn copy_to_clipboard(data: &[u8], display_server: &DisplayServer) -> Result<
     Ok(())
 }
 
+/// Copy a secret, marking it sensitive where the clipboard tool supports it.
+///
+/// On Wayland, `wl-copy --sensitive` (wl-clipboard >= 2.3) tells clipboard
+/// history managers such as cliphist not to store the content. xclip has no
+/// equivalent, so X11 falls back to a plain copy.
+pub fn copy_sensitive_to_clipboard(data: &[u8], display_server: &DisplayServer) -> Result<()> {
+    if display_server.is_wayland() && wl_copy_supports_sensitive() {
+        let mut command = Command::new("wl-copy");
+        command.arg("--sensitive");
+        command.stderr(std::process::Stdio::null());
+        return copy_with_command(command, data, "wl-copy");
+    }
+    copy_to_clipboard(data, display_server)
+}
+
+fn wl_copy_supports_sensitive() -> bool {
+    Command::new("wl-copy")
+        .arg("--help")
+        .output()
+        .map(|output| {
+            let help = [output.stdout, output.stderr].concat();
+            String::from_utf8_lossy(&help).contains("--sensitive")
+        })
+        .unwrap_or(false)
+}
+
+/// Empty the clipboard.
+pub fn clear_clipboard(display_server: &DisplayServer) -> Result<()> {
+    if display_server.is_wayland() {
+        let status = Command::new("wl-copy")
+            .arg("--clear")
+            .stderr(std::process::Stdio::null())
+            .status()
+            .context("Failed to run wl-copy --clear")?;
+        anyhow::ensure!(
+            status.success(),
+            "wl-copy --clear failed with status {status}"
+        );
+        Ok(())
+    } else if display_server.is_x11() {
+        copy_with_command(xclip_copy_command(None), b"", "xclip")
+    } else {
+        anyhow::bail!("Unknown display server - cannot clear clipboard");
+    }
+}
+
 /// Copy image data to clipboard with an explicit MIME type
 pub fn copy_image_to_clipboard(
     data: &[u8],
