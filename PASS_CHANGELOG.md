@@ -161,3 +161,13 @@ Settings live in `~/.config/instant/pass.toml`.
 **Files**
 - New: `src/pass/autotype.rs` (`steps_for_entry`, `parse_sequence`, `type_steps` plus tests).
 - Changed: `src/pass/menu/dmenu.rs` (`DmenuMode::{Copy, Autotype}`), `src/pass/operations.rs` (`current_otp_code`), `src/pass/mod.rs`, `src/pass/menu/mod.rs`, `src/main.rs` (`--autotype` flag plus a test), `README.md`.
+
+## Docs: phone and Firefox setup
+
+- README section 9 (GrapheneOS) now records the steps that actually worked:
+  - the Network permission (without it Clone silently does nothing) and reinstalling when Settings is missing;
+  - SSH key generation under Settings → Repository and the deploy key with write access (`gh repo deploy-key add`);
+  - clone with "Public key" authentication, and syncing from the app;
+  - GPG key export and import and its cleanup;
+  - the Android autofill service, and turning off Firefox Android's password saving and autofill.
+- New README section 10: turning off the desktop Firefox password manager without deleting saved logins.

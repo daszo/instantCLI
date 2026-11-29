@@ -196,20 +196,52 @@ Reload with `hyprctl reload`. While testing against a scratch store, put `PASSWO
 
 ### 9. GrapheneOS / Android
 
+**App and network**
+
 1. Install **Password Store (Passkey Edition)** from F-Droid (`app.passwordstore.pando85`).
-2. Import `gpg-backup.asc` in the app's PGP key manager, then delete the file from the phone.
-3. Clone the private repo over SSH. The app generates an SSH key; add it as a deploy key on the repo (with write access if you want to add passwords from the phone).
-4. Turn on autofill in Android settings. Entries with `login:` and `url:` lines fill automatically.
+2. Allow network access: Android **Settings → Apps → Password Store → Permissions → Network → Allowed**. Without it, Clone silently does nothing. If the app's own Settings menu is missing or Clone doesn't react, reinstall the app.
+
+**Repository (SSH deploy key)**
+
+3. In the app: **Settings → Repository → Generate SSH key** (ed25519). Then show/copy the public key (`ssh-ed25519 … aps@<device>`).
+4. Add it as a deploy key **with write access**, either at `https://github.com/<you>/password-store/settings/keys` or with:
+   ```sh
+   gh repo deploy-key add phone.pub --repo <you>/password-store --title "Phone (Password Store app)" --allow-write
+   ```
+5. Clone in the app:
+   - URL `git@github.com:<you>/password-store.git`
+   - branch `master`
+   - authentication **Public key**. Not "Provider", which is for external SSH-agent apps, and not "Password".
+6. Sync: the app commits changes locally. Use **⋮ → Sync** (pull + push), or turn on sync on launch / push after commit in Settings if available. The laptop pushes every change itself and pulls every 10 minutes.
+
+**GPG key**
+
+7. Export the key on the laptop (it stays protected by your GPG passphrase):
+   ```sh
+   gpg --export-secret-keys --armor <fingerprint> > ~/key.asc
+   # or from the double-locked backup: gpg -d gpg-key-backup.asc.gpg > ~/key.asc
+   ```
+8. Move it to the phone (for example KDE Connect; with Windscribe connected, turn on "Allow LAN traffic" first). Import it under **Settings → PGP settings**, open an entry to check that it decrypts, then delete `key.asc` from the phone (Downloads and trash) and from the laptop.
+
+**Autofill instead of Firefox's password manager**
+
+9. Android **Settings → Passwords & accounts → Autofill service → Password Store**, and turn on autofill under the app's **Settings → Autofill**.
+10. Firefox on Android: **Settings → Passwords → Save passwords → Never save**, and turn off **Autofill in Firefox**. Firefox Sync doesn't carry this setting over from desktop. Saved passwords stay in Firefox until you remove them.
+
+### 10. Firefox (desktop): stop its own password manager
+
+`about:preferences#privacy` → **Passwords** → untick **"Ask to save passwords"**. This turns off autofill and save prompts while keeping the saved logins (`about:logins`), so you can switch back. If you only want to stop autofill, untick just **"Autofill logins and passwords"**. Remove the saved logins (`about:logins` → ⋯ → Remove all) once you're happy with `pass`.
 
 ### Daily use
 
 | Action | How |
 |---|---|
 | Log in on a website | click the login field, SUPER+ALT+O, pick the entry, press Enter |
+| Log in on the phone | tap the login field, choose the Password Store autofill suggestion |
 | Copy a password | SUPER+ALT+P (wofi), type to search, Enter |
 | Add a password for the current site | SUPER+CTRL+P in Firefox |
 | Browse, edit, copy login, regenerate | `ins pass menu` |
-| Sync | `pass git pull` / `pass git push` |
+| Sync | automatic on the laptop; **⋮ → Sync** in the phone app |
 
 
 ## Development
