@@ -60,3 +60,25 @@ Settings live in `~/.config/instant/pass.toml`.
 **Files**
 - New: `src/pass/generator.rs` (`GeneratorConfig`, `generate`, `describe` plus unit tests).
 - Changed: `src/pass/config.rs` (new settings), `src/pass/clipboard.rs` (sensitive copy, clear timer, helper), `src/assist/utils.rs` (`copy_sensitive_to_clipboard`, `clear_clipboard`), `src/pass/prompts.rs` (`prompt_password_source`), `src/pass/operations.rs` (add flow, generator-based generate, `write_entry_bytes`), `src/pass/entry_fields.rs` (`replace_password_line`), `src/pass/mod.rs` (`--length` optional, hidden `clear-clipboard`), `src/pass/menu/add.rs`, `src/pass/menu/entry_actions.rs`, `src/pass/types.rs` (removed `DEFAULT_PASSWORD_LENGTH`), `src/pass/tests.rs`.
+
+## Feature 3: hotkey that opens "add password" for the current website
+
+**What it does**
+- `ins pass add --from-window` reads the focused window's title with `hyprctl activewindow -j` and pre-fills the website field.
+  - Needs a Firefox add-on that appends the URL to the title, e.g. `NA Literatuur - www.nahelp.nl/ — Mozilla Firefox` becomes `https://nahelp.nl`, and the suggested entry name is `nahelp.nl/<default_login>`.
+  - URLs without a scheme (`www.…`, `host/path`) are supported.
+  - Plain title text such as `Version 1.2` is not mistaken for a website.
+  - If no URL is found, the add window still opens with an empty website field, and a notification explains why.
+- `ins pass add --gui` opens the add flow in a new terminal window (app id `ins-pass`), so it works from a hotkey. The window title is read **before** that terminal opens. Any name, URL, login and `--otp` are forwarded, with `--` in front of the name.
+- Hyprland bind (in `~/.config/hypr/hyprland.lua`; `SUPER+SHIFT+P` was taken by the display-mirror toggle):
+  ```lua
+  hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("~/.local/bin/ins pass add --from-window --gui"), { description = "Add password for current website" })
+  ```
+
+**Files**
+- New: `src/pass/active_window.rs` (`active_window_title`, `url_from_title` plus unit tests).
+- Changed: `src/pass/mod.rs` (`--from-window`, `--gui`, `url_from_focused_window`, `add_command_args`), `src/common/terminal.rs` (new `launch_subcommand_in_terminal`; `launch_menu_in_terminal` now uses it, behaviour unchanged), `src/pass/tests.rs`.
+- **System setup (outside the repo):**
+  - Symlinked `~/.local/bin/ins` to `target/debug/ins`.
+  - Added the SUPER+CTRL+P bind to `~/.config/hypr/hyprland.lua`, temporarily with `PASSWORD_STORE_DIR=/tmp/pass-test`. The backup is at `~/.config/hypr/hyprland.lua.before-pass-hotkey`.
+  - Added the window rule `float-ins-pass` to `hyprland.lua`. Windows with class `ins-pass` (the add-password hotkey and `ins pass menu --gui`) open floating, centered, at 1100x700. The backup is at `~/.config/hypr/hyprland.lua.before-pass-float`.

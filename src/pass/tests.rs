@@ -12,7 +12,7 @@ use super::pass_cli::run_status_with_input;
 use super::prompts::prompt_otp_uri;
 use super::store::load_entries;
 use super::types::{BrowserItemKind, BrowserMenuItem, EntryKind, PassEntry, location_color};
-use super::{PassCommands, auto_setup_applies};
+use super::{PassCommands, add_command_args, auto_setup_applies};
 use crate::menu::protocol::FzfPreview;
 use crate::menu_utils::FzfSelectable;
 use crate::ui::nerd_font::NerdFont;
@@ -545,4 +545,26 @@ fn automatic_setup_runs_for_pickers_and_interactive_writes() {
         assert!(!auto_setup_applies(Some(&command), false, true));
         assert!(!auto_setup_applies(Some(&command), false, false));
     }
+}
+
+#[test]
+fn gui_add_forwards_options_and_protects_names_starting_with_dash() {
+    assert_eq!(
+        add_command_args(
+            Some("-odd".into()),
+            false,
+            Some("https://nahelp.nl".into()),
+            Some("me@x.org".into()),
+        ),
+        [
+            "add",
+            "--url",
+            "https://nahelp.nl",
+            "--login",
+            "me@x.org",
+            "--",
+            "-odd"
+        ]
+    );
+    assert_eq!(add_command_args(None, true, None, None), ["add", "--otp"]);
 }

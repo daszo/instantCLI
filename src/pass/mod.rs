@@ -1,6 +1,7 @@
 use anyhow::Result;
 use clap::Subcommand;
 
+mod active_window;
 pub mod browser;
 mod clipboard;
 mod config;
@@ -48,6 +49,13 @@ pub enum PassCommands {
         /// Login or email to store with the password (pre-fills the prompt)
         #[arg(long, conflicts_with = "otp")]
         login: Option<String>,
+        /// Pre-fill the website from the focused browser window's title
+        /// (needs a URL-in-title browser add-on; Hyprland only)
+        #[arg(long, conflicts_with = "otp")]
+        from_window: bool,
+        /// Open the add flow in a new terminal window (for hotkeys)
+        #[arg(long)]
+        gui: bool,
     },
     /// Generate a random password and store it in pass
     Generate {
@@ -119,6 +127,46 @@ pub fn pass_entry_names() -> Vec<String> {
         .collect()
 }
 
+/// Website of the focused window, or `None` with a notification explaining
+/// why the field will be empty.
+fn url_from_focused_window() -> Option<String> {
+    let reason = match active_window::active_window_title() {
+        Ok(title) => match active_window::url_from_title(&title) {
+            Some(url) => return Some(url.origin),
+            None => {
+                "No URL found in the window title. Is the URL-in-title add-on enabled?".to_string()
+            }
+        },
+        Err(error) => format!("Could not read the focused window: {error:#}"),
+    };
+    dependencies::maybe_notify("Pass", &reason);
+    None
+}
+
+/// Arguments that re-run `ins pass add` with the same options in a terminal.
+fn add_command_args(
+    name: Option<String>,
+    otp: bool,
+    url: Option<String>,
+    login: Option<String>,
+) -> Vec<String> {
+    let mut args = vec!["add".to_string()];
+    if otp {
+        args.push("--otp".to_string());
+    }
+    if let Some(url) = url {
+        args.extend(["--url".to_string(), url]);
+    }
+    if let Some(login) = login {
+        args.extend(["--login".to_string(), login]);
+    }
+    if let Some(name) = name {
+        // `--` keeps a name starting with `-` from being read as a flag.
+        args.extend(["--".to_string(), name]);
+    }
+    args
+}
+
 fn auto_setup_applies(command: Option<&PassCommands>, list_only: bool, terminal: bool) -> bool {
     match command {
         None => !list_only,
@@ -153,9 +201,26 @@ pub fn handle_pass_command(
         Some(PassCommands::Add {
             name,
             otp,
-            url,
+            mut url,
             login,
+            from_window,
+            gui,
         }) => {
+            // Read the window title first: once a terminal opens, it would be
+            // the focused window instead of the browser.
+            if from_window && url.is_none() {
+                url = url_from_focused_window();
+            }
+            if gui {
+                let args = add_command_args(name, otp, url, login);
+                crate::common::terminal::launch_subcommand_in_terminal(
+                    "pass",
+                    "Add Password",
+                    &args,
+                    debug,
+                )?;
+                return Ok(0);
+            }
             ensure_core_dependencies()?;
             if otp {
                 ensure_otp_dependency()?;

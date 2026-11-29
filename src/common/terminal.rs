@@ -16,20 +16,32 @@ pub fn launch_menu_in_terminal(
     debug: bool,
 ) -> Result<()> {
     let mut args: Vec<String> = vec![];
-
-    if debug {
-        args.push("--debug".to_string());
-    }
-
-    args.push(module.to_string());
     args.push("menu".to_string());
     args.extend_from_slice(extra_args);
+
+    launch_subcommand_in_terminal(module, title, &args, debug)
+}
+
+/// Launch `ins [--debug] <module> <args...>` in a GUI terminal window with
+/// app id `ins-<module>`.
+pub fn launch_subcommand_in_terminal(
+    module: &str,
+    title: &str,
+    args: &[String],
+    debug: bool,
+) -> Result<()> {
+    let mut full_args: Vec<String> = vec![];
+    if debug {
+        full_args.push("--debug".to_string());
+    }
+    full_args.push(module.to_string());
+    full_args.extend_from_slice(args);
 
     let current_exe = std::env::current_exe()?;
     Launcher::new(current_exe.as_os_str())
         .app_id(format!("ins-{module}"))
         .title(title)
-        .args(&args)
+        .args(&full_args)
         .spawn_detached()
         .map(|_| ())
         .map_err(Into::into)
