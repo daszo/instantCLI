@@ -9,6 +9,7 @@ mod content;
 mod dependencies;
 mod entry_fields;
 mod generator;
+mod import;
 pub mod menu;
 mod names;
 pub mod operations;
@@ -93,6 +94,15 @@ pub enum PassCommands {
         name: Option<String>,
         /// Output path (optional, prompts if omitted)
         path: Option<String>,
+    },
+    /// Import logins exported from Firefox (about:logins → ⋯ → Export
+    /// passwords). Never overwrites entries; prints names only.
+    ImportFirefox {
+        /// Path to the exported CSV file (keep it in /dev/shm and shred it after)
+        file: std::path::PathBuf,
+        /// Show what would be imported without writing anything
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Internal: clear the clipboard after a delay if it still holds the
     /// secret whose SHA-256 is given on stdin
@@ -244,6 +254,12 @@ pub fn handle_pass_command(
         Some(PassCommands::Otp { name }) => {
             ensure_core_dependencies()?;
             copy_otp_flow(name)?;
+            Ok(0)
+        }
+        Some(PassCommands::ImportFirefox { file, dry_run }) => {
+            ensure_core_dependencies()?;
+            ensure_password_store_dir()?;
+            import::import_firefox(&file, dry_run)?;
             Ok(0)
         }
         Some(PassCommands::ClearClipboard { after }) => {

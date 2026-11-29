@@ -117,3 +117,28 @@ Settings live in `~/.config/instant/pass.toml`.
 - **System setup:** linked `~/.local/bin/pass-sync` and `~/.password-store/.git/hooks/post-commit` to these files, copied the units to `~/.config/systemd/user/`, and enabled `pass-sync.timer`. Until the GitHub remote exists, every run exits without doing anything.
 - Tested against local bare repos: changes merge in both directions; a same-entry conflict aborts the rebase and notifies; offline and missing-remote cases exit quietly.
 - Documented in `README.md` (step 4b), including why an https remote with `gh` needs no login after a fresh session.
+
+## Phone setup
+
+- Created a private GitHub repo `daszo/password-store` (by hand) and pushed the store over https.
+- Added the phone's SSH key (generated in the Password Store app, ed25519, `aps@Pixel_8_Pro`, fingerprint `SHA256:xzLgUZqJ8V3sJV0FA9uCkPA//y4JPlZcEzEb0lBoiuA`) as a **read-write deploy key** titled "GrapheneOS Pixel 8 Pro (Password Store app)". It only grants access to this repo; revoke it at https://github.com/daszo/password-store/settings/keys if the phone is lost.
+
+## Feature 5: import passwords from Firefox
+
+**What it does**
+- `ins pass import-firefox <file.csv> [--dry-run]` imports the export from Firefox (`about:logins` → ⋯ → Export passwords).
+  - Entries get the same name and format as `ins pass add`: `host/login` containing the password plus `login:` and `url:` lines.
+- **Duplicates and conflicts** (nothing is ever overwritten):
+  - same site + login + password (for example the http and https versions): stored once;
+  - same site + login with different passwords: the most recently changed one (`timePasswordChanged`) gets the plain name, the others get `~2`, `~3`, …, and they're listed at the end for review;
+  - already in the store with the same password: skipped, so running the import again is safe;
+  - already in the store with a different password: stored under the next free `~N` name and listed.
+- Skipped and listed: non-website URLs (`chrome://`, Android app logins), empty passwords, passwords containing line breaks, and logins that can't be used in an entry name.
+- Prints entry names only, never passwords. Errors give row numbers, not row content.
+- The per-entry auto-sync hook is disabled during the import (via `core.hooksPath` in git's environment config), and `pass-sync` runs once at the end. `pass insert` output is hidden during the import.
+- The CSV parser is built in (quoted fields, `""` escapes, commas and line breaks inside quotes, CRLF, BOM), so there's no new dependency.
+
+**Files**
+- New: `src/pass/import.rs` (parser, duplicate grouping, name assignment, import plus 8 tests).
+- Changed: `src/pass/operations.rs` (`insert_entry_without_hooks`, `entry_exists` made `pub(super)`), `src/pass/mod.rs` (`import-firefox` subcommand).
+- Tested end-to-end with a fake export in a scratch store: correct names, duplicate skipped, `~2` for the older password, 0 hook runs, no password in the output.

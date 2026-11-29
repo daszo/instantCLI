@@ -198,7 +198,7 @@ pub(super) fn generate_password_entry_with_prefix(
     Ok(())
 }
 
-fn entry_exists(key: &str) -> Result<bool> {
+pub(super) fn entry_exists(key: &str) -> Result<bool> {
     Ok(ensure_password_store_dir()?
         .join(format!("{key}.gpg"))
         .exists())
@@ -689,9 +689,37 @@ fn insert_entry_bytes(key: &str, data: &[u8], append_newline: bool) -> Result<()
 
 /// Write an entry with `pass insert -m -f`, without asking about overwrites.
 fn write_entry_bytes(key: &str, data: &[u8], append_newline: bool) -> Result<()> {
-    let mut child = Command::new("pass")
+    write_entry_bytes_with(key, data, append_newline, false)
+}
+
+/// Insert a new entry without running the store's git hooks (such as the
+/// auto-sync post-commit hook), for bulk imports that sync once at the end.
+pub(super) fn insert_entry_without_hooks(key: &str, data: &[u8]) -> Result<()> {
+    write_entry_bytes_with(key, data, true, true)
+}
+
+fn write_entry_bytes_with(
+    key: &str,
+    data: &[u8],
+    append_newline: bool,
+    skip_git_hooks: bool,
+) -> Result<()> {
+    let mut command = Command::new("pass");
+    command
         .args(["insert", "-m", "-f", key])
-        .stdin(Stdio::piped())
+        .stdin(Stdio::piped());
+    if skip_git_hooks {
+        // Git >= 2.31 reads config from the environment; an empty hooks
+        // directory disables post-commit for the git commands pass runs.
+        command
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "core.hooksPath")
+            .env("GIT_CONFIG_VALUE_0", "/dev/null")
+            // Bulk import: hide pass's per-entry "Enter contents" and git
+            // output; errors still come through stderr.
+            .stdout(Stdio::null());
+    }
+    let mut child = command
         .spawn()
         .with_context(|| format!("Failed to start `pass insert` for '{key}'"))?;
 
