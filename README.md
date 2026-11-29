@@ -61,6 +61,134 @@ See the [npm README](npm/README.md) for details.
 **Manual download:** prebuilt binaries and Debian/Alpine packages are available
 from [GitHub releases](https://github.com/instantOS/instantCLI/releases).
 
+## Password manager setup (`ins pass`, this fork)
+
+This fork extends `ins pass` with three things: website and login fields, a configurable password generator with clipboard auto-clear, and Hyprland hotkeys. Every change is listed in [PASS_CHANGELOG.md](PASS_CHANGELOG.md). The steps below take a fresh Arch + Hyprland system to the full setup.
+
+### 1. Packages
+
+```sh
+sudo pacman -S --needed pass gnupg pinentry wl-clipboard fzf git libnotify kitty
+# optional: OTP codes
+sudo pacman -S --needed pass-otp
+```
+
+`wl-clipboard` must be 2.3 or newer for `wl-copy --sensitive`, so that clipboard history managers skip passwords.
+
+### 2. Build `ins` and put it on your PATH
+
+```sh
+git clone -b feat/pass-url-login-generator https://github.com/daszo/instantCLI.git
+cd instantCLI
+cargo build --bin ins
+ln -s "$PWD/target/debug/ins" ~/.local/bin/ins   # every rebuild updates it
+```
+
+### 3. GPG key (the passphrase is what unlocks your passwords)
+
+```sh
+gpg --quick-generate-key "Your Name <you@example.com>" default default never
+gpg --list-secret-keys --keyid-format long        # copy the 40-character fingerprint
+gpg --export-secret-keys --armor <fingerprint> > gpg-backup.asc   # store offline, then delete
+```
+
+A passphrase window (pinentry) opens during key creation. Don't start `pinentry-qt` yourself; gpg opens it when needed. If the window shows "Save in password manager", leave it unticked, or the passphrase is stored in your keyring and no longer expires.
+
+Optional, `~/.gnupg/gpg-agent.conf`, to control how long the unlocked key stays cached:
+
+```
+default-cache-ttl 600       # forget after 10 min idle
+max-cache-ttl 3600          # always forget after 1 h
+no-allow-external-cache     # hide the "Save in password manager" checkbox
+```
+
+Apply it with `gpgconf --reload gpg-agent`.
+
+### 4. Password store and private git remote
+
+```sh
+pass init <fingerprint>
+pass git init
+gh repo create password-store --private          # or any private git host
+pass git remote add origin git@github.com:<you>/password-store.git
+pass git push -u origin master
+```
+
+File contents are encrypted, but entry names (such as `github.com/you@mail.com`) are visible to whoever can read the repo, so keep it private.
+
+To test without touching the real store, prefix commands with `PASSWORD_STORE_DIR=/tmp/pass-test` and run `pass init <fingerprint>` once in that shell.
+
+### 5. Settings: `~/.config/instant/pass.toml`
+
+This file is created with commented defaults on first use:
+
+```toml
+default_login = "you@example.com"   # pre-fills the login prompt
+copy_after_generate = true          # copy a new generated password
+clipboard_clear_seconds = 45        # restore the previous clipboard after N s; 0 = off
+
+[generator]
+length = 24
+lowercase = true
+uppercase = true
+digits = true
+symbols = true
+symbol_set = "!@#$%^&*-_=+?"
+exclude_ambiguous = true            # no 0 O 1 l I |
+```
+
+### 6. Keep passwords out of the fcitx5 clipboard history (Ctrl+;)
+
+```sh
+mkdir -p ~/.config/fcitx5/conf
+printf 'IgnorePasswordFromPasswordManager=True\n' > ~/.config/fcitx5/conf/clipboard.conf
+fcitx5-remote -r
+```
+
+### 7. Firefox: URL in the window title
+
+Install an add-on that appends the URL to the window title, for example "Add URL To Window Title (Advanced)". Check that it works:
+
+```sh
+hyprctl activewindow -j | grep title   # should contain www.example.com/...
+```
+
+### 8. Hyprland hotkeys and floating window (`~/.config/hypr/hyprland.lua`)
+
+```lua
+-- Add a password for the website in the focused browser window
+hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("~/.local/bin/ins pass add --from-window --gui"), { description = "Add password for current website" })
+-- Search passwords and copy one (Enter copies, window closes)
+hl.bind(mainMod .. " + ALT + P", hl.dsp.exec_cmd("kitty --class ins-pass -e ~/.local/bin/ins pass"), { description = "Password selector (copy password)" })
+
+-- ins pass windows float centered
+hl.window_rule({
+    name = "float-ins-pass",
+    match = { class = "^ins-pass$" },
+    float = true,
+    size = "1100 700",
+    center = true,
+})
+```
+
+Reload with `hyprctl reload`. While testing against a scratch store, put `PASSWORD_STORE_DIR=/tmp/pass-test ` in front of each command.
+
+### 9. GrapheneOS / Android
+
+1. Install **Password Store (Passkey Edition)** from F-Droid (`app.passwordstore.pando85`).
+2. Import `gpg-backup.asc` in the app's PGP key manager, then delete the file from the phone.
+3. Clone the private repo over SSH. The app generates an SSH key; add it as a deploy key on the repo (with write access if you want to add passwords from the phone).
+4. Turn on autofill in Android settings. Entries with `login:` and `url:` lines fill automatically.
+
+### Daily use
+
+| Action | How |
+|---|---|
+| Copy a password | SUPER+ALT+P, type to search, Enter |
+| Add a password for the current site | SUPER+CTRL+P in Firefox |
+| Browse, edit, copy login, regenerate | `ins pass menu` |
+| Sync | `pass git pull` / `pass git push` |
+
 
 ## Development
 

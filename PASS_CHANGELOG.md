@@ -83,3 +83,7 @@ Settings live in `~/.config/instant/pass.toml`.
   - Added the SUPER+CTRL+P bind to `~/.config/hypr/hyprland.lua`, temporarily with `PASSWORD_STORE_DIR=/tmp/pass-test`. The backup is at `~/.config/hypr/hyprland.lua.before-pass-hotkey`.
   - Added the window rule `float-ins-pass` to `hyprland.lua`. Windows with class `ins-pass` (the add-password hotkey and `ins pass menu --gui`) open floating, centered, at 1100x700. The backup is at `~/.config/hypr/hyprland.lua.before-pass-float`.
   - Added the SUPER+ALT+P bind to `hyprland.lua`. It opens the searchable password list (`ins pass`) in a floating kitty window (class `ins-pass`); Enter copies the password and closes the window. For now it also uses the test store. The backup is at `~/.config/hypr/hyprland.lua.before-pass-selector`.
+
+## Docs: system setup guide
+
+- Added the "Password manager setup (`ins pass`, this fork)" section to `README.md`. It lists everything a system needs: packages, building `ins`, the GPG key, the store and private git remote, `pass.toml`, the fcitx5 setting, the Firefox add-on, Hyprland hotkeys and window rule, and the GrapheneOS app.
