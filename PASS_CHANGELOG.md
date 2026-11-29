@@ -101,3 +101,9 @@ Settings live in `~/.config/instant/pass.toml`.
 **Files**
 - New: `src/pass/menu/dmenu.rs` (picker, launcher runner plus tests).
 - Changed: `src/main.rs` (`--dmenu` flag, exclusive with `--gui`, `--list` and `--instantmenu`, plus a test), `src/pass/mod.rs`, `src/pass/menu/mod.rs`, `src/pass/config.rs` (`dmenu_command`).
+
+## Switch to the real store
+
+- Removed the test entry `example.com/you@example.com` from `~/.password-store` and deleted the test store `/tmp/pass-test`.
+- Both hotkeys (SUPER+CTRL+P, SUPER+ALT+P) now use the real store: `PASSWORD_STORE_DIR=/tmp/pass-test` was removed from `hyprland.lua`. The backup is at `~/.config/hypr/hyprland.lua.before-real-store`.
+- Private remote `daszo/password-store`: created and pushed by hand, because a local hook requires a human to push the store's default branch.
