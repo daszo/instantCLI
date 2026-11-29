@@ -39,8 +39,13 @@ struct Candidate {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Action {
-    /// Store a new entry.
-    Create { name: String, body: String },
+    /// Store a new entry. `base` is the plain `host/login` name; when it
+    /// differs from `name`, this is an extra password for the same login.
+    Create {
+        name: String,
+        base: String,
+        body: String,
+    },
     /// Same password already stored under `name`.
     AlreadyStored { name: String },
     /// The same site/login appeared more than once with this exact password.
@@ -71,48 +76,115 @@ pub(super) fn import_firefox(path: &Path, dry_run: bool) -> Result<()> {
     };
     actions.extend(assign_names(candidates, &mut lookup)?);
 
-    let mut created = 0usize;
-    let mut renamed = Vec::new();
     for action in &actions {
         match action {
-            Action::Create { name, body } => {
+            Action::Create { name, body, .. } => {
                 if !dry_run {
                     insert_entry_without_hooks(name, body.as_bytes())?;
                 }
-                created += 1;
                 println!("  + {name}");
-                if is_suffixed(name) {
-                    renamed.push(name.clone());
-                }
             }
             Action::AlreadyStored { name } => println!("  = {name} (already in store)"),
-            Action::Duplicate { name } => println!("  = {name} (duplicate in export, skipped)"),
+            Action::Duplicate { name } => println!("  = {name} (exact duplicate, skipped)"),
             Action::Skipped { label, reason } => println!("  - {label} (skipped: {reason})"),
         }
     }
 
-    println!();
-    if dry_run {
-        println!("Dry run: {created} entries would be created. Nothing was written.");
-    } else {
-        println!("Created {created} entries.");
-    }
-    if !renamed.is_empty() {
-        println!(
-            "\n{} entries got a ~N suffix because the same site and login already had a \
-             different password (newest kept the plain name). Check them with \
-             `pass show <name>` and remove outdated ones with `pass rm <name>`:",
-            renamed.len()
-        );
-        for name in &renamed {
-            println!("    {name}");
-        }
-    }
+    let report = Report::from_actions(&actions);
+    print!("{}", report.render(dry_run));
 
-    if !dry_run && created > 0 {
+    if !dry_run && report.created > 0 {
         sync_store();
     }
     Ok(())
+}
+
+/// Counts and conflict groups shown at the bottom of an import.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Report {
+    created: usize,
+    already_stored: usize,
+    exact_duplicates: usize,
+    /// Plain name -> extra names holding a different password for the same
+    /// website and login.
+    conflicts: BTreeMap<String, Vec<String>>,
+    /// Reason -> number of skipped logins.
+    skipped: BTreeMap<String, usize>,
+}
+
+impl Report {
+    fn from_actions(actions: &[Action]) -> Self {
+        let mut report = Report::default();
+        for action in actions {
+            match action {
+                Action::Create { name, base, .. } => {
+                    report.created += 1;
+                    if name != base {
+                        report
+                            .conflicts
+                            .entry(base.clone())
+                            .or_default()
+                            .push(name.clone());
+                    }
+                }
+                Action::AlreadyStored { .. } => report.already_stored += 1,
+                Action::Duplicate { .. } => report.exact_duplicates += 1,
+                Action::Skipped { reason, .. } => {
+                    *report.skipped.entry(reason.clone()).or_default() += 1;
+                }
+            }
+        }
+        report
+    }
+
+    fn render(&self, dry_run: bool) -> String {
+        let mut out = String::from("\n========== Import summary ==========\n");
+        let verb = if dry_run { "Would create" } else { "Created" };
+        out.push_str(&format!("{verb:<44}{}\n", self.created));
+        out.push_str(&format!(
+            "{:<44}{}\n",
+            "Already in store (same password)", self.already_stored
+        ));
+        out.push_str(&format!(
+            "{:<44}{}\n",
+            "Exact duplicates (stored once)", self.exact_duplicates
+        ));
+        let extra: usize = self.conflicts.values().map(Vec::len).sum();
+        out.push_str(&format!(
+            "{:<44}{}\n",
+            "SAME website + login, DIFFERENT password",
+            self.conflicts.len()
+        ));
+        let skipped: usize = self.skipped.values().sum();
+        out.push_str(&format!("{:<44}{skipped}\n", "Skipped"));
+        for (reason, count) in &self.skipped {
+            out.push_str(&format!("    {count} x {reason}\n"));
+        }
+
+        if self.conflicts.is_empty() {
+            out.push_str("\nNo website + login has more than one password.\n");
+        } else {
+            out.push_str(&format!(
+                "\n{} website + login combinations have more than one password \
+                 ({extra} extra entries). The most recently changed password has the plain \
+                 name; the older ones got ~2, ~3, ... Check and remove the outdated ones:\n",
+                self.conflicts.len()
+            ));
+            for (base, extras) in &self.conflicts {
+                out.push_str(&format!("    {base}  (newest)\n"));
+                for name in extras {
+                    out.push_str(&format!("    {name}\n"));
+                }
+                out.push('\n');
+            }
+            out.push_str("  pass show <name> | head -1     # see a password\n");
+            out.push_str("  pass rm <name>                 # remove an outdated one\n");
+        }
+        if dry_run {
+            out.push_str("\nDry run: nothing was written.\n");
+        }
+        out
+    }
 }
 
 /// Push once at the end (per-entry hooks were disabled during the import).
@@ -131,11 +203,6 @@ fn sync_store() {
         }
         _ => println!("\nRun `pass git push` to upload the new entries."),
     }
-}
-
-fn is_suffixed(name: &str) -> bool {
-    name.rsplit_once('~')
-        .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Validate logins, group them by entry name and drop identical duplicates.
@@ -178,8 +245,10 @@ fn prepare(logins: Vec<FirefoxLogin>) -> (Vec<Vec<Candidate>>, Vec<Action>) {
             continue;
         };
 
+        // Group case-insensitively: `Me@x.org` and `me@x.org` on the same
+        // site are the same login.
         groups
-            .entry(base_name.clone())
+            .entry(base_name.to_lowercase())
             .or_default()
             .push(Candidate {
                 base_name,
@@ -193,6 +262,11 @@ fn prepare(logins: Vec<FirefoxLogin>) -> (Vec<Vec<Candidate>>, Vec<Action>) {
     let mut result = Vec::new();
     for (_, mut group) in groups {
         group.sort_by_key(|a| std::cmp::Reverse(a.changed));
+        // The newest login's spelling becomes the entry name for the group.
+        let base_name = group[0].base_name.clone();
+        for candidate in &mut group {
+            candidate.base_name = base_name.clone();
+        }
         let mut seen = HashSet::new();
         let mut unique = Vec::new();
         for candidate in group {
@@ -245,7 +319,11 @@ fn assign_names(
                             candidate.login.as_deref(),
                             Some(&candidate.origin),
                         );
-                        actions.push(Action::Create { name, body });
+                        actions.push(Action::Create {
+                            name,
+                            base: candidate.base_name.clone(),
+                            body,
+                        });
                         break;
                     }
                 }
@@ -355,7 +433,7 @@ mod tests {
         actions
             .iter()
             .filter_map(|a| match a {
-                Action::Create { name, body } => Some((name.as_str(), body.as_str())),
+                Action::Create { name, body, .. } => Some((name.as_str(), body.as_str())),
                 _ => None,
             })
             .collect()
@@ -454,14 +532,56 @@ mod tests {
     }
 
     #[test]
-    fn rejects_files_that_are_not_firefox_exports() {
-        assert!(parse_firefox_csv("name,value\na,b\n").is_err());
+    fn login_case_does_not_split_the_same_account() {
+        let csv = format!(
+            "{HEADER}{}{}",
+            row("https://github.com", "Me@X.org", "new", 9),
+            row("https://github.com", "me@x.org", "old", 1)
+        );
+        let names: Vec<String> = created(&run(&csv, &HashMap::new()))
+            .into_iter()
+            .map(|(name, _)| name.to_string())
+            .collect();
+        assert_eq!(names, ["github.com/Me@X.org", "github.com/Me@X.org~2"]);
     }
 
     #[test]
-    fn recognises_suffixed_names() {
-        assert!(is_suffixed("github.com/me~2"));
-        assert!(!is_suffixed("github.com/me"));
-        assert!(!is_suffixed("site~x/me"));
+    fn summary_counts_conflicts_duplicates_and_skips() {
+        let csv = format!(
+            "{HEADER}{}{}{}{}{}",
+            row("https://github.com", "me", "new", 9),
+            row("https://github.com", "me", "old", 1),
+            row("https://a.org", "me", "same", 1),
+            row("http://a.org", "me", "same", 2),
+            row("chrome://x", "me", "p", 1)
+        );
+        let report = Report::from_actions(&run(&csv, &HashMap::new()));
+        assert_eq!(report.created, 3);
+        assert_eq!(report.exact_duplicates, 1);
+        assert_eq!(
+            report.conflicts,
+            BTreeMap::from([(
+                "github.com/me".to_string(),
+                vec!["github.com/me~2".to_string()]
+            )])
+        );
+        assert_eq!(report.skipped.get("not a website URL"), Some(&1));
+
+        let text = report.render(true);
+        assert!(text.lines().any(|line| {
+            line.starts_with("SAME website + login, DIFFERENT password") && line.ends_with(" 1")
+        }));
+        assert!(text.contains("github.com/me  (newest)\n    github.com/me~2"));
+    }
+
+    #[test]
+    fn summary_says_so_when_there_are_no_conflicts() {
+        let text = Report::default().render(false);
+        assert!(text.contains("No website + login has more than one password."));
+    }
+
+    #[test]
+    fn rejects_files_that_are_not_firefox_exports() {
+        assert!(parse_firefox_csv("name,value\na,b\n").is_err());
     }
 }

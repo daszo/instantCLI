@@ -142,3 +142,5 @@ Settings live in `~/.config/instant/pass.toml`.
 - New: `src/pass/import.rs` (parser, duplicate grouping, name assignment, import plus 8 tests).
 - Changed: `src/pass/operations.rs` (`insert_entry_without_hooks`, `entry_exists` made `pub(super)`), `src/pass/mod.rs` (`import-firefox` subcommand).
 - Tested end-to-end with a fake export in a scratch store: correct names, duplicate skipped, `~2` for the older password, 0 hook runs, no password in the output.
+- **Update: summary at the bottom.** The import now ends with an "Import summary" block with counts: created, already in the store, exact duplicates, **same website + login with a different password**, and skipped (per reason). It's followed by every conflict group (the newest plain name plus its `~N` entries) and the commands to check and remove them. When there are no conflicts it says so explicitly.
+- **Update:** logins are compared case-insensitively (`Me@X.org` = `me@x.org` on the same site). The newest login's spelling becomes the entry name.
