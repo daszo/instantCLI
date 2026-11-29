@@ -104,7 +104,8 @@ pub(super) fn import_firefox(path: &Path, dry_run: bool) -> Result<()> {
 struct Report {
     created: usize,
     already_stored: usize,
-    exact_duplicates: usize,
+    /// Entry name -> number of extra identical copies that were dropped.
+    exact_duplicates: BTreeMap<String, usize>,
     /// Plain name -> extra names holding a different password for the same
     /// website and login.
     conflicts: BTreeMap<String, Vec<String>>,
@@ -128,7 +129,9 @@ impl Report {
                     }
                 }
                 Action::AlreadyStored { .. } => report.already_stored += 1,
-                Action::Duplicate { .. } => report.exact_duplicates += 1,
+                Action::Duplicate { name } => {
+                    *report.exact_duplicates.entry(name.clone()).or_default() += 1;
+                }
                 Action::Skipped { label, reason } => {
                     report
                         .skipped
@@ -149,10 +152,14 @@ impl Report {
             "{:<44}{}\n",
             "Already in store (same password)", self.already_stored
         ));
+        let duplicates: usize = self.exact_duplicates.values().sum();
         out.push_str(&format!(
-            "{:<44}{}\n",
-            "Exact duplicates (stored once)", self.exact_duplicates
+            "{:<44}{duplicates}\n",
+            "Exact duplicates (stored once)"
         ));
+        for (name, extra) in &self.exact_duplicates {
+            out.push_str(&format!("    {name}  ({} copies in export)\n", extra + 1));
+        }
         let extra: usize = self.conflicts.values().map(Vec::len).sum();
         out.push_str(&format!(
             "{:<44}{}\n",
@@ -626,7 +633,15 @@ mod tests {
         let report = Report::from_actions(&run(&csv, &HashMap::new()));
         assert_eq!(report.created, 3);
         assert!(report.render(true).contains("empty password: e.org"));
-        assert_eq!(report.exact_duplicates, 1);
+        assert_eq!(
+            report.exact_duplicates,
+            BTreeMap::from([("a.org/me".to_string(), 1)])
+        );
+        assert!(
+            report
+                .render(true)
+                .contains("    a.org/me  (2 copies in export)")
+        );
         assert_eq!(
             report.conflicts,
             BTreeMap::from([(
