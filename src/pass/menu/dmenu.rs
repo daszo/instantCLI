@@ -9,16 +9,28 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use super::super::autotype::{Step, steps_for_entry, type_steps};
 use super::super::config::PassConfig;
 use super::super::dependencies::{ensure_core_dependencies, maybe_notify};
-use super::super::operations::{resolve_entry_by_name, run_primary_action};
+use super::super::operations::{current_otp_code, resolve_entry_by_name, run_primary_action};
+use super::super::pass_cli::run_stdout;
 use super::super::sort::{PassSort, sort_entries};
 use super::super::store::{ensure_password_store_dir, load_entries, record_frecency};
+use super::super::types::EntryKind;
 use super::super::types::PassEntry;
 
-pub(crate) fn run() -> Result<i32> {
+/// What to do with the chosen entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DmenuMode {
+    /// Copy the password (or OTP code) to the clipboard.
+    Copy,
+    /// Type login, Tab, password into the focused window.
+    Autotype,
+}
+
+pub(crate) fn run(mode: DmenuMode) -> Result<i32> {
     // No terminal is attached, so report every failure as a notification.
-    match pick_and_copy() {
+    match pick_and_act(mode) {
         Ok(code) => Ok(code),
         Err(error) => {
             maybe_notify("Pass", &format!("{error:#}"));
@@ -27,7 +39,7 @@ pub(crate) fn run() -> Result<i32> {
     }
 }
 
-fn pick_and_copy() -> Result<i32> {
+fn pick_and_act(mode: DmenuMode) -> Result<i32> {
     ensure_core_dependencies()?;
     let command = PassConfig::load().dmenu_command;
     if command.trim().is_empty() {
@@ -52,9 +64,20 @@ fn pick_and_copy() -> Result<i32> {
             entry.display_name
         );
     }
-    run_primary_action(&entry)?;
+    match mode {
+        DmenuMode::Copy => run_primary_action(&entry)?,
+        DmenuMode::Autotype => autotype_entry(&entry)?,
+    }
     record_frecency(&entry.display_name)?;
     Ok(0)
+}
+
+fn autotype_entry(entry: &PassEntry) -> Result<()> {
+    let steps = match entry.kind {
+        EntryKind::Otp => vec![Step::Text(current_otp_code(entry)?)],
+        _ => steps_for_entry(&run_stdout(["show", entry.primary_key()])?)?,
+    };
+    type_steps(&steps)
 }
 
 /// One entry name per line, most used first.

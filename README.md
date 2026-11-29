@@ -68,7 +68,7 @@ This fork extends `ins pass` with three things: website and login fields, a conf
 ### 1. Packages
 
 ```sh
-sudo pacman -S --needed pass gnupg pinentry wl-clipboard fzf git libnotify kitty wofi
+sudo pacman -S --needed pass gnupg pinentry wl-clipboard fzf git libnotify kitty wofi wtype
 # optional: OTP codes
 sudo pacman -S --needed pass-otp
 ```
@@ -154,6 +154,8 @@ symbol_set = "!@#$%^&*-_=+?"
 exclude_ambiguous = true            # no 0 O 1 l I |
 ```
 
+For two-step logins (email and password on separate pages), add an `autotype:` line to the entry with `pass edit <name>`, for example `autotype: login :enter :wait password`. Tokens: `login`, `password`, `:tab`, `:enter`, `:space`, `:wait` (1 s).
+
 ### 6. Keep passwords out of the fcitx5 clipboard history (Ctrl+;)
 
 ```sh
@@ -177,6 +179,8 @@ hyprctl activewindow -j | grep title   # should contain www.example.com/...
 hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("~/.local/bin/ins pass add --from-window --gui"), { description = "Add password for current website" })
 -- Search passwords in wofi (dmenu_command in pass.toml) and copy one
 hl.bind(mainMod .. " + ALT + P", hl.dsp.exec_cmd("~/.local/bin/ins pass --dmenu"), { description = "Password selector (wofi, copy password)" })
+-- Click the login field first: types login, Tab, password (needs wtype)
+hl.bind(mainMod .. " + ALT + O", hl.dsp.exec_cmd("~/.local/bin/ins pass --dmenu --autotype"), { description = "Autotype login + Tab + password (wofi)" })
 
 -- ins pass windows float centered
 hl.window_rule({
@@ -201,6 +205,7 @@ Reload with `hyprctl reload`. While testing against a scratch store, put `PASSWO
 
 | Action | How |
 |---|---|
+| Log in on a website | click the login field, SUPER+ALT+O, pick the entry, press Enter |
 | Copy a password | SUPER+ALT+P (wofi), type to search, Enter |
 | Add a password for the current site | SUPER+CTRL+P in Firefox |
 | Browse, edit, copy login, regenerate | `ins pass menu` |

@@ -354,6 +354,11 @@ pub(super) fn copy_otp_entry(entry: &PassEntry) -> Result<()> {
 /// TOTP entries are generated locally so URIs that `pass otp` cannot parse
 /// (for example labels containing unescaped spaces) still work. HOTP entries
 /// and entries without an `otpauth://` line are delegated to `pass otp`.
+/// Current OTP code for an OTP entry (used by autotype).
+pub(super) fn current_otp_code(entry: &PassEntry) -> Result<String> {
+    generate_otp_code(entry, entry.otp_key()?)
+}
+
 fn generate_otp_code(entry: &PassEntry, otp_key: &str) -> Result<String> {
     let raw = run_stdout(["show", otp_key])?;
 

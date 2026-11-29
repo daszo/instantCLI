@@ -166,6 +166,10 @@ enum Commands {
         /// pass.toml) and copy the password or OTP code (no terminal required)
         #[arg(long, conflicts_with_all = ["gui", "list", "instantmenu"])]
         dmenu: bool,
+        /// With --dmenu: type login, Tab, password into the focused window
+        /// (needs wtype) instead of copying
+        #[arg(long, requires = "dmenu")]
+        autotype: bool,
         #[command(subcommand)]
         command: Option<PassCommands>,
     },
@@ -372,12 +376,14 @@ fn dispatch_command(cli: &Cli) -> Result<()> {
             gui,
             instantmenu,
             dmenu,
+            autotype,
             command,
         }) => {
             let exit_code = pass::handle_pass_command(
                 *gui,
                 *instantmenu,
                 *dmenu,
+                *autotype,
                 cli.debug,
                 *list,
                 command.clone(),
@@ -669,6 +675,8 @@ mod cli_tests {
         for other in ["--gui", "--list", "--instantmenu"] {
             assert!(Cli::try_parse_from(["ins", "pass", "--dmenu", other]).is_err());
         }
+        assert!(Cli::try_parse_from(["ins", "pass", "--dmenu", "--autotype"]).is_ok());
+        assert!(Cli::try_parse_from(["ins", "pass", "--autotype"]).is_err());
     }
 
     #[test]

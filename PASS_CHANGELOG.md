@@ -146,3 +146,18 @@ Settings live in `~/.config/instant/pass.toml`.
 - **Update:** logins are compared case-insensitively (`Me@X.org` = `me@x.org` on the same site). The newest login's spelling becomes the entry name.
 - **Update: non-website logins are imported too.** Logins without a normal web address (the Firefox account `chrome://FirefoxAccounts`, Android app logins, local devices like `http://nas:5000`) are no longer skipped. They're named after their address (`FirefoxAccounts/…`, `com.example.app/…`, `nas/…`), and the original address is kept as the `url:` line. The summary now lists the names of skipped entries per reason (only empty passwords or passwords with line breaks are skipped).
 - **Update:** the summary lists exact duplicates by name, with the number of copies in the export (for example `github.com/me@x.org  (3 copies in export)`).
+
+## Feature 6: autotype login + password
+
+**Why:** logging in always needs both the login and the password. A "paste login, then paste password" clipboard trick (`wl-copy --paste-once`) doesn't work here: tested, the fcitx5 clipboard history reads the clipboard immediately, which uses up the single paste, even when the copy is marked sensitive.
+
+**What it does**
+- `ins pass --dmenu --autotype`: pick an entry in wofi, then it's **typed** into the focused window with `wtype`: login, Tab, password (only the password if there's no login; the current code for OTP entries). The clipboard isn't used.
+- Text is sent to `wtype` over stdin, never as an argument, so it can't be seen in `/proc/*/cmdline`. Error messages never include the typed text.
+- Per-entry override for two-step logins: an `autotype:` line, e.g. `autotype: login :enter :wait password`. Tokens: `login`/`user`/`username`, `password`/`pass`, `:tab`, `:enter`, `:space`, `:wait`/`:delay` (1 s). Unknown tokens are reported.
+- `--autotype` requires `--dmenu`.
+- **System config:** installed `wtype` (by the user) and added SUPER+ALT+O to `hyprland.lua` (backup at `~/.config/hypr/hyprland.lua.before-pass-autotype`). SUPER+ALT+P still copies the password.
+
+**Files**
+- New: `src/pass/autotype.rs` (`steps_for_entry`, `parse_sequence`, `type_steps` plus tests).
+- Changed: `src/pass/menu/dmenu.rs` (`DmenuMode::{Copy, Autotype}`), `src/pass/operations.rs` (`current_otp_code`), `src/pass/mod.rs`, `src/pass/menu/mod.rs`, `src/main.rs` (`--autotype` flag plus a test), `README.md`.
