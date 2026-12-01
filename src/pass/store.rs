@@ -86,7 +86,11 @@ pub(super) fn frecency_scores(entries: &[PassEntry]) -> Result<HashMap<String, f
         .collect())
 }
 
+/// Remember that an entry was used, unless `remember_usage = false`.
 pub(super) fn record_frecency(item: &str) -> Result<()> {
+    if !super::config::PassConfig::load().remember_usage {
+        return Ok(());
+    }
     let path = frecency_store_path()?;
     let mut store = FrecencyStore::load(&path);
     store.record(item);

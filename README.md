@@ -143,6 +143,7 @@ default_login = "you@example.com"   # pre-fills the login prompt
 copy_after_generate = true          # copy a new generated password
 clipboard_clear_seconds = 45        # restore the previous clipboard after N s; 0 = off
 dmenu_command = "wofi --dmenu -i -p Password"   # launcher for `ins pass --dmenu`
+remember_usage = true               # false = search lists always A to Z, no usage history
 
 [generator]
 length = 24

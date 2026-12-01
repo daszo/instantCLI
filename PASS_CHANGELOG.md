@@ -171,3 +171,12 @@ Settings live in `~/.config/instant/pass.toml`.
   - GPG key export and import and its cleanup;
   - the Android autofill service, and turning off Firefox Android's password saving and autofill.
 - New README section 10: turning off the desktop Firefox password manager without deleting saved logins.
+
+## Setting: stop learning usage
+
+- New `pass.toml` setting `remember_usage` (default `true`). With `false`:
+  - the search lists (wofi copy SUPER+ALT+P, autotype SUPER+ALT+O, the terminal quick-access list, the GUI menu, instantmenu) are always sorted A to Z instead of "most used first";
+  - usage is no longer recorded at all (`record_frecency` does nothing).
+  The tree view was already alphabetical. The sort can still be changed by hand inside the terminal list.
+- **System config:** set `remember_usage = false` in `~/.config/instant/pass.toml`, and deleted the existing usage history `~/.cache/ins/pass_frecency_store.json` (3 entry names, no secrets).
+- Files: `src/pass/config.rs`, `src/pass/sort.rs` (`quick_access_for` plus a test), `src/pass/store.rs`, `README.md`.

@@ -27,9 +27,18 @@ pub(super) enum PassSort {
 }
 
 impl PassSort {
-    /// The flat quick-access list opens with the most-used entries first.
-    pub(super) const fn quick_access_default() -> Self {
-        Self::Smart
+    /// The flat quick-access list opens with the most-used entries first,
+    /// or alphabetically when `remember_usage = false` in pass.toml.
+    pub(super) fn quick_access_default() -> Self {
+        Self::quick_access_for(super::config::PassConfig::load().remember_usage)
+    }
+
+    pub(super) const fn quick_access_for(remember_usage: bool) -> Self {
+        if remember_usage {
+            Self::Smart
+        } else {
+            Self::Alphabetical
+        }
     }
 
     /// The tree browser opens alphabetically, like a directory listing.
@@ -153,6 +162,12 @@ mod tests {
 
     fn entry(name: &str) -> PassEntry {
         PassEntry::test_entry(name, EntryKind::Password)
+    }
+
+    #[test]
+    fn quick_access_is_alphabetical_when_usage_is_not_remembered() {
+        assert_eq!(PassSort::quick_access_for(true), PassSort::Smart);
+        assert_eq!(PassSort::quick_access_for(false), PassSort::Alphabetical);
     }
 
     fn names(entries: &[PassEntry]) -> Vec<&str> {
