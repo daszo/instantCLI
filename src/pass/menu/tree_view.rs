@@ -6,7 +6,9 @@ use crate::menu_utils::{
 };
 use crate::ui::nerd_font::NerdFont;
 
-use super::super::browser::{build_browser_menu_items, path_prefix, path_segments};
+use super::super::browser::{
+    build_browser_menu_items, path_prefix, path_segments, trim_to_existing_folder,
+};
 use super::super::operations::open_store_lazygit;
 use super::super::sort::{PassSort, sort_entries};
 use super::super::store::{ensure_password_store_dir, load_entries};
@@ -89,6 +91,7 @@ pub(crate) fn run_tree_view(initial_prefix: Option<&str>, focus_entry: Option<&s
     loop {
         let mut entries = load_entries(&store_dir)?;
         sort_entries(&mut entries, sort)?;
+        trim_to_existing_folder(&entries, &mut path);
         let browser_items = build_browser_menu_items(&entries, &path)?;
 
         let title = if path.is_empty() {

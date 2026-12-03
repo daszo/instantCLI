@@ -162,6 +162,15 @@ fn insert_entry_into_tree(node: &mut EntryTreeNode, entry: PassEntry, segments: 
     insert_entry_into_tree(child, entry, &segments[1..]);
 }
 
+/// Drop trailing path segments until the folder exists, e.g. after the last
+/// entry in it was renamed, moved or deleted.
+pub(super) fn trim_to_existing_folder(entries: &[PassEntry], path: &mut Vec<String>) {
+    let tree = build_entry_tree(entries);
+    while !path.is_empty() && tree_node_for_path(&tree, path).is_none() {
+        path.pop();
+    }
+}
+
 fn tree_node_for_path<'a>(root: &'a EntryTreeNode, path: &[String]) -> Option<&'a EntryTreeNode> {
     let mut current = root;
     for segment in path {

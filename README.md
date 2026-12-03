@@ -144,6 +144,7 @@ copy_after_generate = true          # copy a new generated password
 clipboard_clear_seconds = 45        # restore the previous clipboard after N s; 0 = off
 dmenu_command = "wofi --dmenu -i -p Password"   # launcher for `ins pass --dmenu`
 remember_usage = true               # false = search lists always A to Z, no usage history
+                                    # (wofi always runs with -k /dev/null, so it keeps no pick history either)
 
 [generator]
 length = 24
@@ -241,7 +242,7 @@ Reload with `hyprctl reload`. While testing against a scratch store, put `PASSWO
 | Log in on the phone | tap the login field, choose the Password Store autofill suggestion |
 | Copy a password | SUPER+ALT+P (wofi), type to search, Enter |
 | Add a password for the current site | SUPER+CTRL+P in Firefox |
-| Browse, edit, copy login, regenerate | `ins pass menu` |
+| Browse, edit, change or copy login, regenerate | `ins pass menu` → entry |
 | Sync | automatic on the laptop; **⋮ → Sync** in the phone app |
 
 

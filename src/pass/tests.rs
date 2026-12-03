@@ -1,4 +1,4 @@
-use super::browser::{build_browser_menu_items, build_quick_access_items};
+use super::browser::{build_browser_menu_items, build_quick_access_items, trim_to_existing_folder};
 use super::content::{find_otp_uri_line, first_secret_line, write_export_file};
 use super::names::{
     entry_name_prefill, normalize_file_entry_name, normalize_otp_name, sanitize_entry_name,
@@ -567,4 +567,25 @@ fn gui_add_forwards_options_and_protects_names_starting_with_dash() {
         ]
     );
     assert_eq!(add_command_args(None, true, None, None), ["add", "--otp"]);
+}
+
+#[test]
+fn tree_path_moves_up_when_its_folder_disappears() {
+    // `site.com/old` was renamed to `site.com`, so the folder is gone.
+    let entries = vec![
+        pass_entry("site.com", EntryKind::Password),
+        pass_entry("a/b/c", EntryKind::Password),
+    ];
+
+    let mut gone = vec!["site.com".to_string()];
+    trim_to_existing_folder(&entries, &mut gone);
+    assert!(gone.is_empty());
+
+    let mut partly = vec!["a".to_string(), "x".to_string()];
+    trim_to_existing_folder(&entries, &mut partly);
+    assert_eq!(partly, ["a"]);
+
+    let mut exists = vec!["a".to_string(), "b".to_string()];
+    trim_to_existing_folder(&entries, &mut exists);
+    assert_eq!(exists, ["a", "b"]);
 }

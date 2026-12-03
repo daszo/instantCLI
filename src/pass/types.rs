@@ -242,6 +242,7 @@ pub(super) enum EditAction {
     Rename,
     Move,
     EditPassword,
+    EditLogin,
     GeneratePassword,
     EditOtp,
     Delete,

@@ -180,3 +180,22 @@ Settings live in `~/.config/instant/pass.toml`.
   The tree view was already alphabetical. The sort can still be changed by hand inside the terminal list.
 - **System config:** set `remember_usage = false` in `~/.config/instant/pass.toml`, and deleted the existing usage history `~/.cache/ins/pass_frecency_store.json` (3 entry names, no secrets).
 - Files: `src/pass/config.rs`, `src/pass/sort.rs` (`quick_access_for` plus a test), `src/pass/store.rs`, `README.md`.
+
+## Edit Login in the entry editor
+
+- New action **Edit Login** in `ins pass menu` → entry (password entries only):
+  - prompts with the current login pre-filled;
+  - an empty answer removes the login;
+  - Esc changes nothing.
+- Only the login line changes, and it keeps its field name (`login:`, `username:`, `user:` or `email:`). Without a login line, `login: …` is added right after the password. The password, URL, notes and OTP lines are untouched.
+- If the entry name ends in the old login (`github.com/old@mail.com`), it asks whether to rename the entry to `github.com/new@mail.com`. Removing the login offers to rename it to `github.com`. The editor stays on the renamed entry.
+- Fix: after a rename, the tree view crashed with "Invalid pass tree path" when the folder it was showing no longer existed. The change itself was already saved. The tree view now moves up to the nearest folder that still exists, and the editor hands the new name back so the tree selects the renamed entry. This also covers deleting or moving the last entry of a folder.
+- Fix: the test `menus_have_context_specific_defaults` read the real `pass.toml`, so it failed with `remember_usage = false`. It now uses `quick_access_for(true)`.
+- Files: `src/pass/entry_fields.rs` (`set_login_line` plus a test; shared `LOGIN_KEYS`), `src/pass/operations.rs` (`edit_login_entry`, `renamed_for_login` plus a test), `src/pass/types.rs`, `src/pass/menu/entry_actions.rs`, `src/pass/sort.rs`, `src/pass/browser.rs` (`trim_to_existing_folder`), `src/pass/menu/tree_view.rs`, `src/pass/tests.rs` (test), `README.md`.
+
+## Fix: wofi's own pick history
+
+- Even with `remember_usage = false`, the wofi selector still put often-used passwords on top. wofi keeps its own history in `~/.cache/wofi-dmenu`, separate from `ins`.
+- `ins pass --dmenu` (SUPER+ALT+P, SUPER+ALT+O) now starts wofi with `-k /dev/null`, wofi's cacheless mode, so nothing is recorded or re-ordered. `ins` already sorts the list itself. This also applies to a custom `dmenu_command` that starts with `wofi`, unless it sets its own `-k`/`--cache-file`.
+- **System change:** deleted `~/.cache/wofi-dmenu` (10 lines: 9 password entry names, 1 old name, no secrets). `~/.cache/wofi-drun` (the app launcher) was not touched.
+- Files: `src/pass/menu/dmenu.rs` (`without_launcher_history` plus a test), `README.md`.

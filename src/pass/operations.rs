@@ -16,7 +16,7 @@ use super::content::{
 };
 use super::dependencies::{ensure_clipboard_dependencies, ensure_otp_dependency, maybe_notify};
 use super::entry_fields::{
-    CleanUrl, build_password_entry, clean_url, find_login, replace_password_line,
+    CleanUrl, build_password_entry, clean_url, find_login, replace_password_line, set_login_line,
     suggested_entry_name,
 };
 use super::generator::generate as generate_password;
@@ -145,6 +145,63 @@ pub(super) fn copy_login_entry(entry: &PassEntry) -> Result<()> {
     copy_text_to_clipboard(login.as_bytes())?;
     maybe_notify("Pass", &format!("Copied login for {}", entry.display_name));
     Ok(())
+}
+
+/// Change the login of an entry; an empty answer removes it. When the entry
+/// is named `.../<old login>`, offer to rename it to `.../<new login>`.
+/// Returns the new entry name if it was renamed.
+pub(super) fn edit_login_entry(entry: &PassEntry) -> Result<Option<String>> {
+    let key = entry.primary_key();
+    let current = String::from_utf8(run_stdout(["show", key])?)
+        .context("Entry is not valid UTF-8; refusing to modify it")?;
+    let old_login = find_login(current.as_bytes());
+
+    let Some(new_login) = prompt_text_value(
+        "Login",
+        Some("New username or email (leave empty to remove the login)"),
+        true,
+        Some("you@example.com"),
+        old_login.as_deref(),
+    )?
+    else {
+        return Ok(None);
+    };
+    if old_login.as_deref().unwrap_or_default() == new_login {
+        return Ok(None);
+    }
+
+    write_entry_bytes(key, set_login_line(&current, &new_login).as_bytes(), true)?;
+    maybe_notify("Pass", &format!("Updated login for {}", entry.display_name));
+
+    let Some(new_name) = renamed_for_login(&entry.display_name, old_login.as_deref(), &new_login)
+    else {
+        return Ok(None);
+    };
+    let confirm = FzfWrapper::builder()
+        .confirm(format!(
+            "Also rename the entry?\n\n{}\n→ {new_name}",
+            entry.display_name
+        ))
+        .confirm_dialog()?;
+    if !matches!(confirm, ConfirmResult::Yes) {
+        return Ok(None);
+    }
+    rename_entry(entry, &new_name)
+}
+
+/// `site.com/old@mail.com` → `site.com/new@mail.com` when the last name part is
+/// the old login. Without a new login the entry becomes just `site.com`.
+fn renamed_for_login(name: &str, old_login: Option<&str>, new_login: &str) -> Option<String> {
+    let old_part = old_login?.replace('/', "-");
+    let (parent, last) = name.rsplit_once('/')?;
+    if last != old_part {
+        return None;
+    }
+    Some(if new_login.is_empty() {
+        parent.to_string()
+    } else {
+        format!("{parent}/{}", new_login.replace('/', "-"))
+    })
 }
 
 pub(super) fn generate_password_entry(name: Option<String>, length: Option<usize>) -> Result<()> {
@@ -746,4 +803,31 @@ fn write_entry_bytes_with(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod login_rename_tests {
+    use super::renamed_for_login;
+
+    #[test]
+    fn rename_follows_the_login_only_when_the_name_ends_in_it() {
+        assert_eq!(
+            renamed_for_login(
+                "github.com/old@mail.com",
+                Some("old@mail.com"),
+                "new@mail.com"
+            ),
+            Some("github.com/new@mail.com".into())
+        );
+        assert_eq!(
+            renamed_for_login("github.com/old", Some("old"), ""),
+            Some("github.com".into())
+        );
+        assert_eq!(
+            renamed_for_login("github.com/work", Some("old"), "new"),
+            None
+        );
+        assert_eq!(renamed_for_login("github.com", None, "new"), None);
+        assert_eq!(renamed_for_login("nas", Some("nas"), "x"), None);
+    }
 }

@@ -41,7 +41,7 @@ pub(crate) fn run(mode: DmenuMode) -> Result<i32> {
 
 fn pick_and_act(mode: DmenuMode) -> Result<i32> {
     ensure_core_dependencies()?;
-    let command = PassConfig::load().dmenu_command;
+    let command = without_launcher_history(&PassConfig::load().dmenu_command);
     if command.trim().is_empty() {
         bail!("dmenu_command in ~/.config/instant/pass.toml is empty");
     }
@@ -70,6 +70,25 @@ fn pick_and_act(mode: DmenuMode) -> Result<i32> {
     }
     record_frecency(&entry.display_name)?;
     Ok(0)
+}
+
+/// wofi keeps its own pick history (`~/.cache/wofi-dmenu`) and moves often
+/// picked lines to the top, which leaks which passwords are used. `ins` sorts
+/// the list itself, so wofi gets `-k /dev/null` (its cacheless mode) unless the
+/// command already sets a cache file.
+fn without_launcher_history(command: &str) -> String {
+    let mut words = command.split_whitespace();
+    let is_wofi = words
+        .next()
+        .is_some_and(|program| program.rsplit('/').next() == Some("wofi"));
+    let sets_cache = command
+        .split_whitespace()
+        .any(|word| word == "-k" || word.starts_with("--cache-file"));
+    if is_wofi && !sets_cache {
+        format!("{} -k /dev/null", command.trim_end())
+    } else {
+        command.to_string()
+    }
 }
 
 fn autotype_entry(entry: &PassEntry) -> Result<()> {
@@ -126,6 +145,23 @@ fn run_launcher(command: &str, input: &str) -> Result<Option<String>> {
 mod tests {
     use super::*;
     use crate::pass::types::EntryKind;
+
+    #[test]
+    fn wofi_runs_without_its_pick_history() {
+        assert_eq!(
+            without_launcher_history("wofi --dmenu -i -p Password"),
+            "wofi --dmenu -i -p Password -k /dev/null"
+        );
+        assert_eq!(
+            without_launcher_history("/usr/bin/wofi --dmenu"),
+            "/usr/bin/wofi --dmenu -k /dev/null"
+        );
+        assert_eq!(
+            without_launcher_history("wofi --dmenu --cache-file=/tmp/x"),
+            "wofi --dmenu --cache-file=/tmp/x"
+        );
+        assert_eq!(without_launcher_history("rofi -dmenu -i"), "rofi -dmenu -i");
+    }
 
     #[test]
     fn menu_input_lists_one_entry_per_line() {

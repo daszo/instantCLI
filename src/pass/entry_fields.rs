@@ -96,20 +96,57 @@ pub(super) fn replace_password_line(existing: &str, password: &str) -> String {
     }
 }
 
+/// Field names other pass clients use for the login, matched case-insensitively.
+const LOGIN_KEYS: [&str; 4] = ["login", "username", "user", "email"];
+
+fn login_key_of(line: &str) -> Option<&str> {
+    let (key, _) = line.split_once(':')?;
+    let key = key.trim();
+    LOGIN_KEYS
+        .iter()
+        .any(|known| key.eq_ignore_ascii_case(known))
+        .then_some(key)
+}
+
+/// Set, change or (with an empty `login`) remove the login of an existing
+/// entry. The first login-like line keeps its field name; without one a
+/// `login:` line is added right after the password. Other lines are kept.
+pub(super) fn set_login_line(existing: &str, login: &str) -> String {
+    let login = login.trim();
+    let mut lines: Vec<String> = existing
+        .trim_end_matches('\n')
+        .split('\n')
+        .map(str::to_string)
+        .collect();
+
+    let found = lines
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find_map(|(index, line)| login_key_of(line).map(|key| (index, key.to_string())));
+
+    match (found, login.is_empty()) {
+        (Some((index, _)), true) => {
+            lines.remove(index);
+        }
+        (Some((index, key)), false) => lines[index] = format!("{key}: {login}"),
+        (None, true) => {}
+        (None, false) => lines.insert(1.min(lines.len()), format!("login: {login}")),
+    }
+    lines.join("\n")
+}
+
 /// Find the login in a decrypted entry. Accepts the field names other pass
 /// clients use (`login`, `username`, `user`, `email`), case-insensitively.
 pub(super) fn find_login(output: &[u8]) -> Option<String> {
-    const KEYS: [&str; 4] = ["login", "username", "user", "email"];
-
     std::str::from_utf8(output)
         .ok()?
         .lines()
         .skip(1)
         .find_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            let key = key.trim().to_ascii_lowercase();
-            let value = value.trim();
-            (KEYS.contains(&key.as_str()) && !value.is_empty()).then(|| value.to_string())
+            login_key_of(line)?;
+            let value = line.split_once(':')?.1.trim();
+            (!value.is_empty()).then(|| value.to_string())
         })
 }
 
@@ -193,5 +230,23 @@ mod tests {
         );
         assert_eq!(find_login(b"login: not-a-field-on-line-1"), None);
         assert_eq!(find_login(b"pw\nnotes: hi"), None);
+    }
+
+    #[test]
+    fn set_login_line_changes_keeps_key_adds_and_removes() {
+        let entry = "pw\nurl: https://a.com\nUsername: old\nnote";
+        assert_eq!(
+            set_login_line(entry, " new@mail.com "),
+            "pw\nurl: https://a.com\nUsername: new@mail.com\nnote"
+        );
+        assert_eq!(set_login_line(entry, ""), "pw\nurl: https://a.com\nnote");
+        assert_eq!(
+            set_login_line("pw\nurl: https://a.com\n", "me"),
+            "pw\nlogin: me\nurl: https://a.com"
+        );
+        assert_eq!(set_login_line("pw", "me"), "pw\nlogin: me");
+        assert_eq!(set_login_line("pw", ""), "pw");
+        // A password that looks like a field is never touched.
+        assert_eq!(set_login_line("login: x", "me"), "login: x\nlogin: me");
     }
 }

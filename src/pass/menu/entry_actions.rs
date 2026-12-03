@@ -7,8 +7,9 @@ use crate::ui::preview::PreviewBuilder;
 
 use super::super::dependencies::ensure_otp_dependency;
 use super::super::operations::{
-    copy_login_entry, copy_otp_entry, copy_password_entry, delete_entry, edit_password_entry,
-    export_entry, generate_password_entry, rename_entry_interactive, upsert_otp_entry_interactive,
+    copy_login_entry, copy_otp_entry, copy_password_entry, delete_entry, edit_login_entry,
+    edit_password_entry, export_entry, generate_password_entry, rename_entry_interactive,
+    upsert_otp_entry_interactive,
 };
 use super::super::store::{ensure_password_store_dir, load_entries, record_frecency};
 use super::super::types::{EditAction, EditActionItem, EntryKind, PassEntry};
@@ -17,16 +18,20 @@ use super::move_entry;
 pub(super) fn run(entry: &PassEntry) -> Result<Option<String>> {
     let mut cursor = MenuCursor::new();
     let store_dir = ensure_password_store_dir()?;
+    // Follows the entry when Edit Login renames it.
+    let mut current_name = entry.display_name.clone();
 
     loop {
         let refreshed_entries = load_entries(&store_dir)?;
         let current_entry = match refreshed_entries
             .iter()
-            .find(|current| current.display_name == entry.display_name)
+            .find(|current| current.display_name == current_name)
         {
             Some(entry) => entry.clone(),
             None => return Ok(None),
         };
+        // Tell the tree view where a renamed entry went, so it can focus it.
+        let leave = || Ok((current_name != entry.display_name).then(|| current_name.clone()));
 
         let items = build_items(&current_entry);
         let mut builder = FzfWrapper::builder()
@@ -77,6 +82,11 @@ pub(super) fn run(entry: &PassEntry) -> Result<Option<String>> {
                             FzfWrapper::message(&format!("{error:#}"))?;
                         }
                     }
+                    EditAction::EditLogin => match edit_login_entry(&current_entry) {
+                        Ok(Some(new_name)) => current_name = new_name,
+                        Ok(None) => {}
+                        Err(error) => FzfWrapper::message(&format!("{error:#}"))?,
+                    },
                     EditAction::GeneratePassword => {
                         generate_password_entry(
                             Some(current_entry.primary_key().to_string()),
@@ -91,10 +101,10 @@ pub(super) fn run(entry: &PassEntry) -> Result<Option<String>> {
                         delete_entry(&current_entry)?;
                         return Ok(None);
                     }
-                    EditAction::Back => return Ok(None),
+                    EditAction::Back => return leave(),
                 }
             }
-            crate::menu_utils::DialogOutcome::Cancelled => return Ok(None),
+            crate::menu_utils::DialogOutcome::Cancelled => return leave(),
         }
     }
 }
@@ -199,6 +209,24 @@ fn build_items(entry: &PassEntry) -> Vec<EditActionItem> {
                 .build(),
             action: EditAction::EditPassword,
         });
+
+        if entry.kind == EntryKind::Password {
+            items.push(EditActionItem {
+                key: "edit-login",
+                display: format!(
+                    "{} Edit Login",
+                    format_icon_colored(NerdFont::User, colors::PEACH)
+                ),
+                preview: PreviewBuilder::new()
+                    .header(NerdFont::User, "Edit Login")
+                    .text(
+                        "Change the username or email of this entry. Leave it empty to remove it.",
+                    )
+                    .text("If the entry name ends in the old login, you can rename it too.")
+                    .build(),
+                action: EditAction::EditLogin,
+            });
+        }
 
         items.push(EditActionItem {
             key: "generate-password",
